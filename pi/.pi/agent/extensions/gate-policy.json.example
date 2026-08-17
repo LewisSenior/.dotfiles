@@ -1,0 +1,43 @@
+{
+  "_readme": [
+    "Copy to gate-policy.json (gitignored) or point $PI_GATE_POLICY at a private copy.",
+    "Applies to HEADLESS runs only — the TUI always prompts. Unknown keys are ignored.",
+    "Every verdict is allow | deny | escalate. Anything else floors to deny, as does a",
+    "missing or malformed file, so a broken policy can never widen what an agent may do.",
+    "The DENY table in permission-gate.ts is absolute and is never consulted here.",
+    "",
+    "This gate is a guardrail against an agent's mistakes, not a boundary against",
+    "crafted input — see the limitations section in CLAUDE.md before relying on it.",
+    "For enforcement rather than detection, enable the sandbox extension."
+  ],
+
+  "default": "escalate",
+
+  "rules": {
+    "agent-selfconfig": "deny",
+    "rm-recursive": "escalate",
+    "chmod-777": "escalate",
+    "git-destructive": "escalate",
+    "sudo": "deny",
+    "service-control": "deny",
+    "pkg-remove": "deny",
+    "git-force-push": "deny",
+    "sql-destructive": "deny",
+    "sql-unscoped-update": "deny",
+    "process-kill": "escalate",
+    "routeros-write": "deny",
+    "dynamic-argv0": "escalate",
+    "pipe-to-shell": "escalate",
+    "sensitive-redirect": "deny"
+  },
+
+  "protectedPaths": "deny",
+  "requestDir": "~/.pi/agent/gate-requests",
+
+  "judge": {
+    "enabled": false,
+    "url": "http://127.0.0.1:8787/gate/judge",
+    "secret": "",
+    "timeoutMs": 30000
+  }
+}

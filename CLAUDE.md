@@ -77,6 +77,7 @@ stays in `$HOME`:
 |---------|-------------------------------|
 | `agent/settings.json` — packages, default provider/model | `agent/auth.json` — credential store |
 | `agent/extensions/permission-gate.ts` — bash/write gate | `agent/sessions/` — transcripts (work content) |
+| `agent/extensions/gate-policy.json.example` — policy shape | |
 | `agent/extensions/claude-code-aliases.ts` | `agent/npm/`, `agent/bin/` — fetched by pi |
 | `agent/extensions/sandbox.json` — network/fs allowlist | `agent/extensions/sandbox/` — vendored upstream example |
 | `web-search.json` | `agent/gate-requests/` — parked escalations; a recorded command can carry a credential |
@@ -105,7 +106,59 @@ dialog nobody would answer). Everywhere else each rule id resolves through
 `gate-policy.json` to allow | deny | escalate, with an optional judge to grade the
 specific command. It fails closed: a missing or malformed policy denies everything,
 an unknown verdict floors to deny, and an unreachable judge parks the call rather
-than approving it.
+than approving it. `gate-policy.json.example` documents the file's shape.
+
+#### What this gate is, and what it is not
+
+It is a guardrail against an agent's **mistakes**. It is **not** a boundary against
+crafted input, and must not be relied on as one. It matches regexes over shell text
+that it tokenises itself, and that tokenisation is defeatable:
+
+| Evasion | Effect |
+|---------|--------|
+| `r'm' -rf /`, `d'd' of=/dev/sda`, `'sudo' x` | **no findings at all** — `splitQuotes()` blanks quoted runs out of the text every rule matches against, so splitting a command *name* across a quote boundary hides it. This defeats the DENY tier too |
+| `mysql -e 'DROP TA'"BLE users"` | `ARG_ASK` tests each quoted run separately; bash concatenates adjacent ones into a single word |
+| `echo x > "/etc/passwd"` | `sensitive-redirect` scans for an unquoted target |
+
+Fixing these properly needs a real shell parser rather than a split-and-match pass;
+they are recorded here rather than fixed. Note the threat model this is scoped to —
+a well-intentioned agent will not write `r'm'`, and every one of these requires
+deliberate construction.
+
+Rules that must not be missed carry `raw: true` and are additionally matched against
+the whole unsplit script, which sidesteps the tokeniser entirely. `DENY` gets the
+same second pass. Heredoc bodies are stripped from it, so writing a file that merely
+*mentions* `rm -rf /` is not itself an unappealable denial.
+
+**`agent-selfconfig` protects the gate from the agent it governs.** Writing an
+allow-everything `gate-policy.json` tripped no rule at all, and `loadPolicy()`
+re-reads per decision — so one unremarkable redirect left the next tool call, and
+every one after it, ungoverned. `SELF_PROTECTED` now covers `~/.pi/agent/`, `~/.ssh/`,
+`authorized_keys` and shell rc files across both the redirect scan and the write/edit
+path, and the rule catches the non-redirect routes (`cp`, `mv`, `sed -i`, `tee`).
+
+Known and unfixed: **"Allow for this session" in the TUI is keyed on the rule id
+alone.** Approving `rm -rf ./build` that way adds `rm-recursive` to the allow-set, so
+every later recursive delete in that session runs with no prompt — `rm -rf ~/.ssh`
+included. It is filtered before the interactive/headless split, so a grant also
+short-circuits the headless lane. Scope it to the command, or drop the option to
+"allow once", if that trade is not what you want.
+
+**For enforcement rather than detection, use the sandbox extension** — `sandbox.json`
+already carries a network and filesystem allowlist, and the vendored
+`extensions/sandbox/` wraps `@anthropic-ai/sandbox-runtime`. It is currently
+`"enabled": false`. Kernel-enforced write confinement does not care how the command
+was spelled, which is exactly the property this file cannot have.
+
+A containment feature — relaxing verdicts for commands whose operands provably
+resolve under `ctx.cwd` — was built and **removed** as unsound. Static analysis of a
+shell script cannot establish that property: `ln -s /anywhere ./x && rm -rf ./x/y`
+trips no rule and plants the symlink it then traverses, so the filesystem at analysis
+time is not the filesystem at execution time. Beyond that, `toCommands()` splits on
+`$(`, backtick and braces *as segment separators*, so `rm -rf ./sub/$(echo ../../x)`
+left a truncated, genuinely-inside-cwd operand; and `path.resolve()` folds `..`
+lexically, so `symlink/../x` escaped before any `realpath()` ran. Don't rebuild it
+without kernel enforcement underneath.
 
 ### Container Architecture
 

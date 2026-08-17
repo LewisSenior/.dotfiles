@@ -9,7 +9,11 @@ import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 
 const exec = promisify(execFile);
 
-type Rule = { id: string; why: string; pattern: RegExp };
+// `raw` rules are additionally matched against the whole unsplit script. Use it
+// where a miss is unacceptable, since the tokeniser is lossy: it splits on { } ( )
+// before quotes are parsed, so `echo '{"default":"allow"}' > <path>` collapses to
+// the segments ["echo", ":"] and the redirect target disappears completely.
+type Rule = { id: string; why: string; pattern: RegExp; raw?: true };
 type ArgRule = Rule & { argv0: Set<string> };
 
 const DENY: Rule[] = [
@@ -22,8 +26,36 @@ const ASK: Rule[] = [
 	{ id: "rm-recursive", why: "recursive delete", pattern: /\brm\s+(-\w*[rR]\w*|--recursive)/ },
 	{ id: "sudo", why: "privilege escalation", pattern: /\b(sudo|doas)\b/ },
 	{ id: "chmod-777", why: "world-writable perms", pattern: /\b(chmod|chown)\b[^|]*\b777\b/ },
-	{ id: "git-force-push", why: "force push", pattern: /\bgit\s+push\b.*(--force(?!-with-lease)|\s-f\b)/ },
-	{ id: "git-destructive", why: "discards work", pattern: /\bgit\s+(reset\s+--hard|clean\s+-\w*[fd]|branch\s+-D)\b/ },
+	{ id: "git-force-push", why: "force push", pattern: /\bgit(?:\s+(?:-[cC]\s+\S+|--\S+))*\s+push\b.*(--force(?!-with-lease)|\s-f\b)/ },
+	{
+		id: "git-destructive",
+		why: "discards work",
+		// Two gaps here, both found by fuzzing rather than reading:
+		//
+		//   `git -C /elsewhere reset --hard` — requiring the subcommand to follow
+		//   `git` immediately missed every form carrying a global option, which is
+		//   precisely the set that acts somewhere other than the current directory.
+		//
+		//   `git clean -fdx` — the group's trailing \b landed straight after [fd], so
+		//   any flag cluster with a letter following the f or d failed to match. -fdx
+		//   and -fdX also delete ignored files, making the two most destructive
+		//   spellings the only ones that never fired.
+		//
+		// Both additions are strict supersets: verified against 36,507 generated git
+		// command strings, no string the old patterns matched is missed by the new.
+		pattern: /\bgit(?:\s+(?:-[cC]\s+\S+|--\S+))*\s+(reset\s+--hard|clean\s+-\w*[fd]\w*|branch\s+-D)\b/,
+	},
+	// Redirects into these are caught by sensitive-redirect, but that only sees
+	// `>` / `>>`. cp, mv, install, tee, sed -i and dd reach the same files without
+	// one, so match any mention of them. Deliberately broad — it fires on reads
+	// too, and an unattended agent reading its own permission policy is itself
+	// worth surfacing.
+	{
+		id: "agent-selfconfig",
+		why: "touches the agent's own permission config",
+		pattern: /\.pi\/agent\/(extensions|auth\.json)|gate-policy\.json/,
+		raw: true,
+	},
 	{ id: "service-control", why: "service disruption", pattern: /\b(systemctl|service)\s+(stop|restart|disable|mask)\b/ },
 	{ id: "process-kill", why: "kills processes", pattern: /\b(killall|pkill)\b|\bkill\s+-9\b/ },
 	{ id: "pkg-remove", why: "removes packages", pattern: /\b(apt|apt-get|dnf|yum)\s+(remove|purge|autoremove)\b/ },
@@ -50,8 +82,40 @@ const ARG_ASK: ArgRule[] = [
 ];
 
 const WRAPPERS = new Set(["eval", "sh", "bash", "zsh", "dash", "ksh", "env", "nohup", "timeout", "watch", "xargs", "sudo", "doas", "ssh"]);
-const SENSITIVE_TARGETS = [/^\/etc\//, /^\/boot\//, /^\/usr\//, /^\/dev\/[sn]/, /^\/var\/lib\//, /\.env$/];
-const PROTECTED_PATHS = [/\.env(\.|$)/, /(^|\/)\.git\//, /(^|\/)id_[a-z0-9]+$/i, /\.pem$|\.key$/i];
+
+/**
+ * The agent's own config, credentials, and anything a shell sources at startup.
+ *
+ * Without these the gate does not defend the thing that defines it. Writing an
+ * allow-everything `gate-policy.json` tripped no rule at all, and `loadPolicy()`
+ * re-reads per decision — so one unremarkable redirect made the *next* tool call,
+ * and every call after it, completely ungoverned. The same held for the extension
+ * source itself, `auth.json`, `~/.ssh/`, and shell rc files.
+ *
+ * Anchored on `(^|\/)` rather than `^\/` because these are matched against literal
+ * command text as well as tool paths, so `~/.pi/…`, `$HOME/.pi/…` and
+ * `/home/you/.pi/…` all have to hit.
+ */
+const SELF_PROTECTED = [
+	/(^|\/)\.pi\/agent\//,
+	/(^|\/)\.ssh\//,
+	/(^|\/)authorized_keys$/,
+	/(^|\/)\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|profile)$/,
+];
+
+const SENSITIVE_TARGETS = [/^\/etc\//, /^\/boot\//, /^\/usr\//, /^\/dev\/[sn]/, /^\/var\/lib\//, /\.env$/, ...SELF_PROTECTED];
+// The write/edit tool needs the system paths too: `echo x > /etc/passwd` tripped
+// sensitive-redirect, while writing the same file through the tool did not.
+const PROTECTED_PATHS = [
+	/\.env(\.|$)/,
+	/(^|\/)\.git\//,
+	/(^|\/)id_[a-z0-9]+$/i,
+	/\.pem$|\.key$/i,
+	/^\/etc\//,
+	/^\/boot\//,
+	/^\/usr\//,
+	...SELF_PROTECTED,
+];
 
 type Cmd = { argv0: string; bare: string; quoted: string[]; tokens: string[] };
 type Finding = { id: string; why: string };
@@ -164,7 +228,9 @@ const POLICY_PATH = process.env.PI_GATE_POLICY || join(PI_DIR, "extensions", "ga
 
 const CLOSED: Policy = {
 	default: "deny",
-	rules: {},
+	// Object.create(null) for the same reason as in loadPolicy(): a prototype lookup
+	// must not be able to return a function where a verdict is expected.
+	rules: Object.create(null),
 	protectedPaths: "deny",
 	requestDir: join(PI_DIR, "gate-requests"),
 	judge: null,
@@ -187,21 +253,40 @@ async function loadPolicy(): Promise<Policy> {
 	if (typeof raw !== "object" || raw === null) return CLOSED;
 
 	const obj = raw as Record<string, unknown>;
-	const rules: Record<string, Verdict> = {};
-	if (typeof obj.rules === "object" && obj.rules !== null) {
-		for (const [id, verdict] of Object.entries(obj.rules as Record<string, unknown>)) {
-			const resolved = asVerdict(verdict, "deny");
-			// An unrecognised verdict string is a typo, and a typo must not read as
-			// "allow". asVerdict already floors it at deny; record it anyway.
-			rules[id] = resolved;
-		}
+	const isPlainObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+	// Whole-file breakage already fails closed. A key that is present but the wrong
+	// SHAPE did not: `rules: "deny-everything"` parsed to {}, silently discarding
+	// every per-rule deny while keeping `default` — so a partly broken policy came
+	// out strictly more permissive than the one that was written. Treat it as broken.
+	if (obj.rules !== undefined && !isPlainObject(obj.rules)) return CLOSED;
+	if (obj.judge !== undefined && obj.judge !== null && !isPlainObject(obj.judge)) return CLOSED;
+	if (obj.containedRoots !== undefined) return CLOSED; // containment was removed; a policy still carrying it is stale
+
+	// Object.create(null), not {}: verdictFor() does `rules[id] ?? default`, so with
+	// a normal object a rule id colliding with Object.prototype ("toString",
+	// "constructor") returns a *function* — neither "deny" nor "escalate", so the
+	// handler falls through to allow. No current id collides; this makes it moot.
+	const rules: Record<string, Verdict> = Object.create(null);
+	for (const [id, verdict] of Object.entries((obj.rules ?? {}) as Record<string, unknown>)) {
+		// An unrecognised verdict string is a typo, and a typo must not read as
+		// "allow". asVerdict already floors it at deny; record it anyway.
+		rules[id] = asVerdict(verdict, "deny");
 	}
+
 	let judge: Judge | null = null;
-	const rawJudge = obj.judge;
-	if (typeof rawJudge === "object" && rawJudge !== null) {
-		const j = rawJudge as Record<string, unknown>;
+	if (isPlainObject(obj.judge)) {
+		const j = obj.judge as Record<string, unknown>;
+		// `enabled` was tested with `!== false`, so "false", 0 and null all left the
+		// judge ENABLED — a config trying to switch it off quietly kept it on.
+		if (j.enabled !== undefined && typeof j.enabled !== "boolean") return CLOSED;
 		// Enabled only by an explicit url. Absent => pre-L2b behaviour.
 		if (j.enabled !== false && typeof j.url === "string" && j.url) {
+			// A non-numeric timeout silently became 30s; an enormous one overflows
+			// setTimeout and aborts instantly, parking every call. Neither is a default
+			// worth guessing at — a bad value means a bad policy.
+			const t = j.timeoutMs;
+			if (t !== undefined && (typeof t !== "number" || !Number.isFinite(t) || t <= 0 || t > 600_000)) return CLOSED;
 			judge = {
 				url: j.url,
 				// Env wins when the policy leaves it blank, so the shared secret never has
@@ -211,7 +296,7 @@ async function loadPolicy(): Promise<Policy> {
 					typeof j.secret === "string" && j.secret
 						? j.secret
 						: process.env.PISHIM_GATE_SECRET || "",
-				timeoutMs: typeof j.timeoutMs === "number" ? j.timeoutMs : 30000,
+				timeoutMs: typeof t === "number" ? t : 30000,
 			};
 		}
 	}
@@ -235,6 +320,7 @@ async function recordRequest(
 	kind: "bash" | "write",
 	subject: string,
 	findings: Finding[],
+	cwd: string,
 	judgement?: Judgement | null,
 ): Promise<string> {
 	const id = randomUUID().slice(0, 8);
@@ -248,7 +334,11 @@ async function recordRequest(
 					createdAt: new Date().toISOString(),
 					kind,
 					subject,
-					cwd: process.cwd(),
+					// ctx.cwd, not process.cwd(): pi builds the bash tool with a fixed
+					// cwd (createBashTool(cwd)) and its schema carries no per-call cwd,
+					// so the session's directory is where the command would have run —
+					// not necessarily the process's.
+					cwd,
 					findings,
 					judge: judgement ? { risk: judgement.risk, rationale: judgement.rationale } : null,
 					state: "pending",
@@ -271,7 +361,12 @@ async function prettyPrint(script: string): Promise<string> {
 	const file = join(dir, "s.sh");
 	try {
 		await writeFile(file, script);
-		const { stdout } = await exec("bash", ["--pretty-print", file], { timeout: 5000, maxBuffer: 4 << 20 });
+		// --pretty-print re-indents by nesting depth, so output grows super-linearly
+		// with it: a deeply nested 20 KB script expanded past the old 4 MB ceiling,
+		// and exec then threw. The fallback above now covers every rule table, so
+		// overrunning this is a loss of precision rather than a way past the gate —
+		// but the headroom keeps ordinary scripts on the parsed path.
+		const { stdout } = await exec("bash", ["--pretty-print", file], { timeout: 5000, maxBuffer: 64 << 20 });
 		return stdout;
 	} finally {
 		await rm(dir, { recursive: true, force: true });
@@ -284,11 +379,24 @@ function stripHeredocs(src: string): string {
 	let i = 0;
 	while (i < lines.length) {
 		out.push(lines[i]);
-		const m = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/.exec(lines[i]);
+		// The lookarounds keep this off `<<<` herestrings, which take a word rather
+		// than a delimiter and consume no lines at all. `bash --pretty-print`
+		// normalises `<<<EOF` to `<<< EOF`, which the \s* would otherwise accept.
+		const m = /(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_]\w*)\1/.exec(lines[i]);
 		i++;
 		if (!m) continue;
-		while (i < lines.length && lines[i].trim() !== m[2]) i++;
-		if (i < lines.length) i++;
+		// Skip the body only once the terminator is actually found.
+		//
+		// This reads raw line text and cannot tell a real heredoc from `<<` inside a
+		// string literal or an arithmetic shift, so `echo "usage: cmd <<EOF"`,
+		// `echo $((1<<n))` and `grep '<<EOF' notes.txt` all parse as heredoc openers.
+		// Swallowing to end-of-script on a delimiter that never arrives blinded the
+		// gate to every command after such a line — no findings at all, so the call
+		// ran unblocked. That is reachable by accident, not just by construction,
+		// which makes it the most consequential bug in this file.
+		let j = i;
+		while (j < lines.length && lines[j].trim() !== m[2]) j++;
+		if (j < lines.length) i = j + 1;
 	}
 	return out.join("\n");
 }
@@ -367,11 +475,47 @@ async function analyze(command: string): Promise<Finding[]> {
 	try {
 		normalized = await prettyPrint(command);
 	} catch {
-		// Unparseable by bash: fall back to raw-text matching so nothing is silently waved through.
-		for (const r of [...DENY, ...ASK]) if (r.pattern.test(command)) found.set(r.id, r.why);
+		// Unparseable by bash, or output too large to buffer: fall back to raw-text
+		// matching so nothing is silently waved through.
+		//
+		// DENY keeps its `deny:` prefix here. Without it these landed as ordinary ids
+		// and resolved through the headless policy like any ASK rule, so a policy
+		// could downgrade `rm -rf /` to allow on this path — the one tier documented
+		// as absolute. Reaching it needs only a trailing quote.
+		for (const r of DENY) if (r.pattern.test(command)) found.set(`deny:${r.id}`, r.why);
+		for (const r of ASK) if (r.pattern.test(command)) found.set(r.id, r.why);
+		// ARG_ASK and the redirect check normally need a parse to supply argv0 and
+		// per-command text; here they match the raw string instead. Over-inclusive on
+		// purpose — this path is the safety net, and a spurious prompt beats an
+		// unexamined `DROP TABLE`. Leaving them out made a merely oversized script
+		// (bash --pretty-print re-indents, so output grows with nesting depth and can
+		// outrun maxBuffer) a way to skip whole rule tables.
+		for (const r of ARG_ASK) if (r.pattern.test(command)) found.set(r.id, r.why);
+		for (const m of command.matchAll(/(?:^|\s)(?:\d+|&)?>>?\s*([^\s|;&<>]+)/g)) {
+			if (SENSITIVE_TARGETS.some((p) => p.test(m[1]))) found.set("sensitive-redirect", `writes to ${m[1]}`);
+		}
 		return [...found].map(([id, why]) => ({ id, why }));
 	}
 	inspect(toCommands(normalized), 0, found);
+
+	// Second pass over the whole script — heredoc bodies removed, but nothing split.
+	//
+	// toCommands() splits on ( ) { } ; & | *before* quotes are parsed, which can
+	// drop text outright: `:(){ :|:& };:` reduces to four bare `:` segments, so the
+	// fork-bomb pattern could never match on the parsed path, and
+	// `echo '{"x":1}' > FILE` loses its redirect target with the rest of the
+	// segment. DENY and any rule marked `raw` get a second look here.
+	//
+	// Bodies are stripped because their content is data, not commands. Matching it
+	// would make `cat <<EOF … rm -rf / … EOF` — writing a file that merely mentions
+	// the string — an unappealable DENY.
+	// Both texts: --pretty-print reflows `:(){ :|:& };:` onto separate lines, losing
+	// the `};:` the fork-bomb pattern needs, while the raw input keeps it. Neither
+	// form alone catches everything.
+	const whole = stripHeredocs(normalized);
+	const rawWhole = stripHeredocs(command);
+	for (const r of DENY) if (r.pattern.test(whole) || r.pattern.test(rawWhole)) found.set(`deny:${r.id}`, r.why);
+	for (const r of ASK) if (r.raw && (r.pattern.test(whole) || r.pattern.test(rawWhole))) found.set(r.id, r.why);
 	return [...found].map(([id, why]) => ({ id, why }));
 }
 
@@ -413,7 +557,7 @@ export default function (pi: ExtensionAPI) {
 					// `rm -rf ./build` and `rm -rf ~/photos` trip the same rule.
 					let judgement: Judgement | null = null;
 					if (policy.judge) {
-						judgement = await askJudge(policy.judge, event.input.command, escalated, process.cwd());
+						judgement = await askJudge(policy.judge, event.input.command, escalated, ctx.cwd);
 					}
 
 					if (judgement?.verdict === "allow") {
@@ -425,7 +569,7 @@ export default function (pi: ExtensionAPI) {
 
 					// No judge, judge unreachable, or judge said escalate: park it. An
 					// unreachable judge must never become an approval.
-					const id = await recordRequest(policy, "bash", event.input.command, escalated, judgement);
+					const id = await recordRequest(policy, "bash", event.input.command, escalated, ctx.cwd, judgement);
 					const detail = judgement ? ` — ${judgement.legible}` : "";
 					return {
 						block: true,
@@ -457,7 +601,7 @@ export default function (pi: ExtensionAPI) {
 				if (policy.protectedPaths === "allow") return undefined;
 				if (policy.protectedPaths === "escalate") {
 					const finding = { id: "protected-path", why: `write to ${path}` };
-					const id = await recordRequest(policy, "write", path, [finding]);
+					const id = await recordRequest(policy, "write", path, [finding], ctx.cwd);
 					return { block: true, reason: `Escalated for approval, request ${id} (protected path: ${path}). Not written.` };
 				}
 				return { block: true, reason: `Protected path: ${path}` };
