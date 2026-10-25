@@ -15,8 +15,10 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── pre-req.sh             # Debian host setup: podman, seatd, greetd/tuigreet
 ├── install.sh             # Deploys all configs using stow
 ├── alacritty/             # Terminal emulator config (yml = live on 0.11, toml = post-0.13)
+├── bash/                  # Omarchy bash: sources Omarchy's rc, adds tmux auto-attach + hooks
 ├── environment.d/         # systemd user-session environment
 ├── git/                   # Git identity, signing, credential helper
+├── hypr/                  # Hyprland overrides layered on Omarchy's defaults
 ├── kanshi/                # Display manager config
 ├── mcphub/                # MCP server configs (JSON)
 ├── nvim/                  # Neovim configuration (Lua)
