@@ -3,7 +3,39 @@ set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if grep -qi '^ID=arch' /etc/os-release; then
+# Which desktop this machine runs. Omarchy (Arch + Hyprland) ships its own
+# desktop, shell and terminal; anything else is the sway setup (Debian host +
+# arch-sway container, or native Arch with sway). /usr isn't shared into the
+# container, so it is detected as sway even on an Omarchy host.
+if [[ -d /usr/share/omarchy ]]; then
+	PROFILE=omarchy
+else
+	PROFILE=sway
+fi
+
+# Stow packages per profile. Every package directory must appear in exactly one
+# list (checked below), so a new package can't silently land on the wrong desktop.
+COMMON_PACKAGES=(git mcphub nvim onedrive opencode pgsql pi pipewire ranger ssh starship tmux wireplumber xwork)
+SWAY_PACKAGES=(alacritty environment.d kanshi profile scripts sway systemd waybar zsh)
+OMARCHY_PACKAGES=(bash hypr tmux-omarchy)
+
+listed="$(printf '%s\n' "${COMMON_PACKAGES[@]}" "${SWAY_PACKAGES[@]}" "${OMARCHY_PACKAGES[@]}" | sort)"
+present="$(cd "$DOTFILES" && ls -d */ | tr -d / | sort)"
+if [[ "$listed" != "$present" ]]; then
+	echo "install.sh: package lists out of sync with the repo:" >&2
+	diff <(echo "$listed") <(echo "$present") >&2 || true
+	exit 1
+fi
+
+if [[ "$PROFILE" == omarchy ]]; then
+	PACKAGES=("${COMMON_PACKAGES[@]}" "${OMARCHY_PACKAGES[@]}")
+	# Omarchy provides the desktop and yay; only stow itself is missing.
+	command -v stow >/dev/null || sudo pacman -S --needed stow
+else
+	PACKAGES=("${COMMON_PACKAGES[@]}" "${SWAY_PACKAGES[@]}")
+fi
+
+if [[ "$PROFILE" == sway ]] && grep -qi '^ID=arch' /etc/os-release; then
 	sudo pacman -Syu --needed \
 	base \
 	base-devel \
@@ -73,13 +105,29 @@ while IFS= read -r example; do
 	fi
 done < <(find "$DOTFILES" -name '*.example' -not -path "$DOTFILES/.git/*")
 
-# Symlink every package into $HOME. --restow prunes stale links on re-runs;
-# the */ glob only matches directories, so root files are never stowed.
+# Omarchy writes its own defaults for some files we replace (~/.bashrc,
+# ~/.config/hypr/bindings.lua, ~/.config/tmux/tmux.conf). Stow refuses to
+# overwrite real files, so move them aside first.
+if [[ "$PROFILE" == omarchy ]]; then
+	stamp="$(date +%s)"
+	for pkg in "${OMARCHY_PACKAGES[@]}"; do
+		while IFS= read -r file; do
+			target="$HOME/${file#"$DOTFILES/$pkg/"}"
+			if [[ -e "$target" && ! -L "$target" ]]; then
+				mv "$target" "$target.pre-dotfiles.$stamp"
+				echo "moved $target aside to $target.pre-dotfiles.$stamp"
+			fi
+		done < <(find "$DOTFILES/$pkg" -type f)
+	done
+fi
+
+# Symlink this profile's packages into $HOME. --restow prunes stale links on
+# re-runs. Run from the repo root so .stowrc (--no-folding) applies.
 cd "$DOTFILES"
-stow --restow --target="$HOME" */
+stow --restow --target="$HOME" "${PACKAGES[@]}"
 
 # systemd user units placed by stow still need enabling once
-if command -v systemctl >/dev/null; then
+if [[ "$PROFILE" == sway ]] && command -v systemctl >/dev/null; then
 	systemctl --user daemon-reload || true
 	systemctl --user enable kanshi.service 2>/dev/null || true
 fi

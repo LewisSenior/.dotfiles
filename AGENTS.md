@@ -32,6 +32,7 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── sway/                  # Wayland compositor config
 ├── systemd/               # systemd user units (kanshi)
 ├── tmux/                  # Terminal multiplexer config
+├── tmux-omarchy/          # Omarchy overlay for tmux (bash shell; replaces Omarchy's tmux.conf)
 ├── waybar/                # Status bar config
 ├── wireplumber/           # Audio pipeline config
 ├── xwork/                 # xwork agent environment
@@ -71,7 +72,23 @@ boot → greetd (vt1, tuigreet TUI) → sway-container-session (as user)
 ```bash
 ./install.sh
 ```
-This runs `stow` to symlink all config folders to `~/.dotfiles`. Run from the repository root.
+This runs `stow` to symlink config folders to `~/.dotfiles`. Run from the repository root.
+
+### Desktop profiles (sway vs Omarchy)
+`install.sh` detects the desktop and stows a different package set:
+
+- **sway** (no `/usr/share/omarchy`: the Debian host, the arch-sway container,
+  or native Arch with sway): `COMMON_PACKAGES` + `SWAY_PACKAGES`. Installs the
+  sway package list on Arch and enables kanshi, as before.
+- **omarchy** (`/usr/share/omarchy` exists): `COMMON_PACKAGES` +
+  `OMARCHY_PACKAGES`. Installs only stow, and moves aside the real files Omarchy
+  wrote for paths we replace (e.g. `~/.bashrc` → `~/.bashrc.pre-dotfiles.<ts>`).
+
+Every package directory must be in exactly one list in `install.sh`, or it
+exits with a diff, so add new packages there. Keep shared packages working on
+both desktops; put desktop-specific settings in that profile's package (e.g.
+`tmux-omarchy/.config/tmux/tmux.conf` is loaded by tmux after `~/.tmux.conf`
+and overrides the zsh shell for Omarchy's bash).
 
 ### Local-only files (*.example convention)
 This repo is public. Files containing sensitive values (IPs, hostnames,
