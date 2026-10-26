@@ -126,6 +126,23 @@ fi
 cd "$DOTFILES"
 stow --restow --target="$HOME" "${PACKAGES[@]}"
 
+# NetworkManager dispatcher scripts must be root-owned real files, so they're
+# copied rather than stowed. The bypass config holds real network names and
+# prefixes (local-only), so skip until it has been filled in from the example.
+NM_SRC="$DOTFILES/.host/networkmanager"
+NM_ETC=/etc/NetworkManager
+if command -v nmcli >/dev/null && [[ -f "$NM_SRC/tailscale-bypass.conf" ]] \
+	&& ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_SRC/tailscale-bypass.conf.example"; then
+	if ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_ETC/tailscale-bypass.conf" \
+		|| ! cmp -s "$NM_SRC/50-tailscale-bypass" "$NM_ETC/dispatcher.d/50-tailscale-bypass"; then
+		sudo install -m 644 -o root -g root "$NM_SRC/tailscale-bypass.conf" "$NM_ETC/tailscale-bypass.conf"
+		sudo install -m 755 -o root -g root "$NM_SRC/50-tailscale-bypass" "$NM_ETC/dispatcher.d/50-tailscale-bypass"
+		sudo systemctl enable --now NetworkManager-dispatcher.service
+		sudo "$NM_ETC/dispatcher.d/50-tailscale-bypass"
+		echo "installed tailscale-bypass dispatcher script"
+	fi
+fi
+
 # systemd user units placed by stow still need enabling once
 if [[ "$PROFILE" == sway ]] && command -v systemctl >/dev/null; then
 	systemctl --user daemon-reload || true

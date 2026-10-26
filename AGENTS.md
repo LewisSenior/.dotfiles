@@ -11,7 +11,8 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── .host/                 # Debian HOST files (NOT stowed; installed by pre-req.sh)
 │   ├── containers/arch-sway/   # Containerfile + build.sh for the desktop image
 │   ├── bin/sway-container-session  # greetd session launcher (→ /usr/local/bin)
-│   └── greetd/config.toml      # TUI greeter config (→ /etc/greetd)
+│   ├── greetd/config.toml      # TUI greeter config (→ /etc/greetd)
+│   └── networkmanager/         # Tailscale bypass dispatcher script (→ /etc/NetworkManager, by install.sh)
 ├── pre-req.sh             # Debian host setup: podman, seatd, greetd/tuigreet
 ├── install.sh             # Deploys all configs using stow
 ├── alacritty/             # Terminal emulator config (yml = live on 0.11, toml = post-0.13)
@@ -94,7 +95,10 @@ and overrides the zsh shell for Omarchy's bash).
 This repo is public. Files containing sensitive values (IPs, hostnames,
 usernames, credentials) are never committed. The repo tracks a redacted
 `<file>.example` instead; `install.sh` copies it to `<file>` on first run
-if missing, and the real file is gitignored. Currently: `ssh/.ssh/config`.
+if missing, and the real file is gitignored. Currently: `ssh/.ssh/config` and
+`.host/networkmanager/tailscale-bypass.conf` (network names and prefixes that
+skip Tailscale; `install.sh` copies it and the dispatcher script to
+`/etc/NetworkManager/` once it differs from the example).
 Never commit the real files or put real infrastructure values in the
 `.example` templates.
 

@@ -12,6 +12,7 @@ ssh/.ssh/config
 # and IPs). This repo is PUBLIC — only the *.example templates may be tracked.
 ssh/.ssh/*
 !ssh/.ssh/*.example
+.host/networkmanager/tailscale-bypass.conf
 
 # gh CLI auth (hosts.yml stores an OAuth token in cleartext)
 .gh-config/

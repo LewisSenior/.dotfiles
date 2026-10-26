@@ -1,0 +1,11 @@
+# Config for 50-tailscale-bypass. install.sh copies this to
+# tailscale-bypass.conf (gitignored); fill in real values there and re-run
+# install.sh to put it in /etc/NetworkManager/.
+
+# NetworkManager connection names (as shown by `nmcli connection show`) on which
+# the prefixes below are reachable directly
+BYPASS_CONNECTIONS=("OFFICE-WIFI")
+
+# Prefixes advertised by a Tailscale subnet router that should skip the tailnet
+# while on those networks
+BYPASS_PREFIXES=("192.0.2.0/24" "198.51.100.0/24")
