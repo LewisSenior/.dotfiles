@@ -185,3 +185,7 @@ if [[ "$PROFILE" == sway ]] && command -v systemctl >/dev/null; then
 	systemctl --user daemon-reload || true
 	systemctl --user enable kanshi.service 2>/dev/null || true
 fi
+if [[ "$PROFILE" == omarchy ]] && command -v systemctl >/dev/null; then
+	systemctl --user daemon-reload || true
+	systemctl --user enable --now callmix.service 2>/dev/null || true
+fi

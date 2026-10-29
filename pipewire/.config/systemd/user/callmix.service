@@ -1,0 +1,15 @@
+[Unit]
+Description=CallMix: one recordable source carrying both sides of a call
+# Omarchy starts this; sway still runs the script from exec_always. The script's
+# flock keeps it to one watcher if both ever fire.
+PartOf=graphical-session.target
+After=graphical-session.target pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/scripts/callmix-setup.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

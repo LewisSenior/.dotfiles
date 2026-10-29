@@ -9,10 +9,12 @@
 # always-on loopback silently stops a phone from ever taking the headset over.
 set -u
 
-CARD=pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__hw_sofhdadsp
-BUILTIN_MONITOR="alsa_output.${CARD}__sink.monitor"
-BUILTIN_JACK_MIC="alsa_input.${CARD}__source"
-BUILTIN_DMIC="alsa_input.${CARD}_6__source"
+# The sway laptop's card splits the jack mic and the internal mic into separate
+# sources, so the jack is checked by hand there. Elsewhere (Omarchy's sof_sdw) a
+# single source follows the jack itself and the default source is right.
+LEGACY_CARD=pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__hw_sofhdadsp
+LEGACY_JACK_MIC="alsa_input.${LEGACY_CARD}__source"
+LEGACY_DMIC="alsa_input.${LEGACY_CARD}_6__source"
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/callmix-setup.lock"
 
 # Apps that latch onto whatever mic existed at launch and never re-read the
@@ -25,23 +27,74 @@ source_index() { pactl list short sources 2>/dev/null | awk -v n="$1" '$2 == n {
 
 sink_exists() { pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -qx CallMix; }
 
-desired_out() {
-  local bt
-  bt=$(source_names | grep -m1 '^bluez_output\..*\.monitor$')
-  echo "${bt:-$BUILTIN_MONITOR}"
+# Bluetooth capture sources as "name loopback". WirePlumber 0.5 keeps a virtual
+# headset mic (bluez5.loopback=true) present even in A2DP; reading it is what
+# makes autoswitch move the card to HSP/HFP. The real mic node only exists once
+# the card is already in HSP/HFP.
+bt_mics() {
+  pactl list sources 2>/dev/null | awk '
+    function flush() { if (name ~ /^bluez_input\./) print name, lb + 0; name = ""; lb = 0 }
+    /^Source #/ { flush() }
+    /^\tName: / { name = $2 }
+    /bluez5\.loopback = "true"/ { lb = 1 }
+    END { flush() }'
 }
 
+# The real mic only, so its presence means a call app has already put the card
+# in HSP/HFP. Never force that switch here — it drops LDAC.
+bt_live_mic() { bt_mics | awk '$2 == 0 {print $1; exit}'; }
+
+bt_virtual_mic() { bt_mics | awk '$2 == 1 {print $1; exit}'; }
+
+desired_out() {
+  local out
+  out=$(source_names | grep -m1 '^bluez_output\..*\.monitor$')
+  if [ -z "$out" ]; then
+    out=$(pactl get-default-sink 2>/dev/null)
+    case "$out" in
+      "" | CallMix) out=$(pactl list short sinks 2>/dev/null | awk '$2 ~ /^alsa_output\./ {print $2; exit}') ;;
+    esac
+    [ -n "$out" ] && out="$out.monitor"
+  fi
+  echo "$out"
+}
+
+builtin_mic() {
+  local mic
+  if source_names | grep -qx "$LEGACY_DMIC"; then
+    if [ "$(amixer -c 0 cget iface=CARD,name='Mic Jack' 2>/dev/null | grep -o 'values=\(on\|off\)')" = "values=on" ]; then
+      echo "$LEGACY_JACK_MIC"
+    else
+      echo "$LEGACY_DMIC"
+    fi
+    return
+  fi
+  mic=$(pactl get-default-source 2>/dev/null)
+  case "$mic" in
+    alsa_input.*) echo "$mic" ;;
+    *) source_names | grep -m1 '^alsa_input\.' ;;
+  esac
+}
+
+# The mic CallMix's own leg reads. The real Bluetooth node rather than the
+# virtual one, so the leg never counts towards autoswitch and cannot hold the
+# card in HSP/HFP after the call app lets go.
 desired_mic() {
   local bt
-  # The Bluetooth mic only exists in HSP/HFP, so it appears only once a call app
-  # has moved the card off A2DP. Never force that switch here — it drops LDAC.
-  bt=$(source_names | grep -m1 '^bluez_input\.')
-  if [ -n "$bt" ]; then
-    echo "$bt"
-  elif [ "$(amixer -c 0 cget iface=CARD,name='Mic Jack' 2>/dev/null | grep -o 'values=\(on\|off\)')" = "values=on" ]; then
-    echo "$BUILTIN_JACK_MIC"
+  bt=$(bt_live_mic)
+  if [ -n "$bt" ]; then echo "$bt"; else builtin_mic; fi
+}
+
+# Where a sticky app's capture belongs. During a call that is the virtual
+# Bluetooth mic: autoswitch only watches that one, so an app parked on the real
+# node would let the card drop back to A2DP mid-call.
+app_mic() {
+  local virt
+  if [ -n "$(bt_live_mic)" ]; then
+    virt=$(bt_virtual_mic)
+    if [ -n "$virt" ]; then echo "$virt"; else bt_live_mic; fi
   else
-    echo "$BUILTIN_DMIC"
+    builtin_mic
   fi
 }
 
@@ -72,15 +125,19 @@ loaded_sources() {
 }
 
 retarget_apps() {
-  local mic="$1" want idx
+  local mic="$1" want idx bt name
   want=$(source_index "$mic")
   [ -n "$want" ] || return 0
 
   # Only stream indexes already on the wrong source, so a move never re-triggers
   # itself through the event it generates.
-  for idx in $(pactl list source-outputs 2>/dev/null | awk -v apps=" $STICKY_APPS " -v want="$want" '
+  # Never off a Bluetooth source: a live capture there is what autoswitch is
+  # acting on, and moving it away would cancel a call's switch to HSP/HFP.
+  bt=" $(for name in $(bt_mics | awk '{print $1}'); do source_index "$name"; done | tr '\n' ' ')"
+
+  for idx in $(pactl list source-outputs 2>/dev/null | awk -v apps=" $STICKY_APPS " -v want="$want" -v bt="$bt" '
     function flush() {
-      if (idx != "" && index(apps, " " bin " ") && src != want) print idx
+      if (idx != "" && index(apps, " " bin " ") && src != want && !index(bt, " " src " ")) print idx
       idx = ""; src = ""; bin = ""
     }
     /^Source Output #/ { flush(); idx = substr($3, 2) }
@@ -139,7 +196,8 @@ reconcile() {
   if [ "$(callmix_readers)" -gt 0 ]; then
     mic=$(desired_mic)
     out=$(desired_out)
-    retarget_apps "$mic"
+    retarget_apps "$(app_mic)"
+    [ -n "$mic" ] && [ -n "$out" ] || return 0
     if [ "$(loaded_sources)" != "$(printf '%s\n%s\n' "$out" "$mic" | sort)" ]; then
       unload_legs
       build_legs "$out" "$mic"
@@ -149,7 +207,8 @@ reconcile() {
   fi
 }
 
-# One watcher is enough; a sway reload re-runs this script, and the instance
+# One watcher is enough; a sway reload re-runs this script (and on Omarchy it
+# runs as callmix.service), and the instance
 # already holding the lock keeps the graph correct on its own.
 exec 9>"$LOCK"
 flock -n 9 || exit 0
