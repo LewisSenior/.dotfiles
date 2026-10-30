@@ -1,9 +1,11 @@
 #!/bin/bash
 # NetworkManager dispatcher script (installed by install.sh). On the networks
 # listed in tailscale-bypass.conf, reach the listed prefixes directly instead of
-# through a Tailscale subnet router. The rules sit at priority 5200, ahead of
-# Tailscale's table 52 rule (5270). Every NetworkManager event re-evaluates them,
-# so they are removed whenever none of those networks is active.
+# through a Tailscale subnet router. On every network, directly connected
+# subnets also bypass Tailscale, so a broad advertised route (e.g. 10.0.0.0/8)
+# can't swallow the local LAN and its gateway. The rules sit at priority 5200,
+# ahead of Tailscale's table 52 rule (5270). Every NetworkManager event
+# re-evaluates them, so they follow the active connections.
 
 CONF=/etc/NetworkManager/tailscale-bypass.conf
 PRIO=5200
@@ -15,6 +17,10 @@ source "$CONF"
 # Priority 5200 belongs to this script; clearing all of it also drops rules for
 # prefixes since removed from the config.
 while ip rule del priority "$PRIO" 2>/dev/null; do :; done
+
+while read -r subnet; do
+    ip rule add to "$subnet" lookup main priority "$PRIO"
+done < <(ip -4 route show table main proto kernel scope link | awk '$2 == "dev" && $3 !~ /^tailscale/ {print $1}' | sort -u)
 
 active="$(nmcli -t -f NAME connection show --active)"
 for conn in "${BYPASS_CONNECTIONS[@]}"; do
