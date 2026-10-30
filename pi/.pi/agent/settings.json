@@ -3,10 +3,11 @@
   "packages": [
     "npm:pi-claude-bridge",
     "npm:pi-mcp-extension",
-    "npm:pi-web-access"
+    "npm:pi-web-access",
+    "../../cyberscape/pi-web-chat"
   ],
-  "defaultProvider": "claude-bridge",
-  "defaultModel": "claude-opus-5",
-  "defaultThinkingLevel": "xhigh",
+  "defaultProvider": "openai-codex",
+  "defaultModel": "gpt-5.5",
+  "defaultThinkingLevel": "high",
   "shellCommandPrefix": "exec 0</dev/null"
 }
