@@ -7,7 +7,11 @@ DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # desktop, shell and terminal; anything else is the sway setup (Debian host +
 # arch-sway container, or native Arch with sway). /usr isn't shared into the
 # container, so it is detected as sway even on an Omarchy host.
-if [[ -d /usr/share/omarchy ]]; then
+# Headless machines (e.g. a remote dev VPS) use DOTFILES_PROFILE=server; it is
+# never auto-detected, because a fresh desktop install looks headless too.
+if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
+	PROFILE="$DOTFILES_PROFILE"
+elif [[ -d /usr/share/omarchy ]]; then
 	PROFILE=omarchy
 else
 	PROFILE=sway
@@ -15,9 +19,14 @@ fi
 
 # Stow packages per profile. Every package directory must appear in exactly one
 # list (checked below), so a new package can't silently land on the wrong desktop.
-COMMON_PACKAGES=(git mcphub nvim onedrive opencode pgsql pi pipewire ranger ssh starship tmux wireplumber xwork)
+COMMON_PACKAGES=(claude git mcphub nvim onedrive opencode pgsql pi pipewire ranger ssh starship tmux wireplumber xwork)
 SWAY_PACKAGES=(alacritty environment.d kanshi profile scripts sway systemd waybar zsh)
 OMARCHY_PACKAGES=(bash hypr tmux-omarchy)
+# The server profile reuses packages from the lists above rather than owning
+# any: the terminal tools plus zsh (tmux's default-shell). ssh is left out
+# because its config pins IdentityAgent to the local 1Password socket, which
+# would shadow the agent forwarded over SSH.
+SERVER_PACKAGES=(claude git mcphub nvim opencode pgsql pi ranger starship tmux xwork zsh)
 
 listed="$(printf '%s\n' "${COMMON_PACKAGES[@]}" "${SWAY_PACKAGES[@]}" "${OMARCHY_PACKAGES[@]}" | sort)"
 present="$(cd "$DOTFILES" && ls -d */ | tr -d / | sort)"
@@ -27,13 +36,35 @@ if [[ "$listed" != "$present" ]]; then
 	exit 1
 fi
 
-if [[ "$PROFILE" == omarchy ]]; then
+case "$PROFILE" in
+omarchy)
 	PACKAGES=("${COMMON_PACKAGES[@]}" "${OMARCHY_PACKAGES[@]}")
 	# Omarchy provides the desktop and yay; only stow itself is missing.
 	command -v stow >/dev/null || sudo pacman -S --needed stow
-else
+	;;
+sway)
 	PACKAGES=("${COMMON_PACKAGES[@]}" "${SWAY_PACKAGES[@]}")
-fi
+	;;
+server)
+	PACKAGES=("${SERVER_PACKAGES[@]}")
+	if command -v apt-get >/dev/null; then
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+			direnv \
+			fzf \
+			gh \
+			git \
+			starship \
+			stow \
+			tmux \
+			zsh
+	fi
+	[[ "$(getent passwd "$USER" | cut -d: -f7)" == */zsh ]] || sudo chsh -s "$(command -v zsh)" "$USER"
+	;;
+*)
+	echo "install.sh: unknown profile '$PROFILE' (omarchy, sway or server)" >&2
+	exit 1
+	;;
+esac
 
 if [[ "$PROFILE" == sway ]] && grep -qi '^ID=arch' /etc/os-release; then
 	sudo pacman -Syu --needed \
@@ -106,11 +137,17 @@ while IFS= read -r example; do
 done < <(find "$DOTFILES" -name '*.example' -not -path "$DOTFILES/.git/*")
 
 # Omarchy writes its own defaults for some files we replace (~/.bashrc,
-# ~/.config/hypr/bindings.lua, ~/.config/tmux/tmux.conf). Stow refuses to
-# overwrite real files, so move them aside first.
-if [[ "$PROFILE" == omarchy ]]; then
+# ~/.config/hypr/bindings.lua, ~/.config/tmux/tmux.conf), and a server comes
+# with distro defaults. Stow refuses to overwrite real files, so move them
+# aside first.
+if [[ "$PROFILE" == omarchy || "$PROFILE" == server ]]; then
+	if [[ "$PROFILE" == omarchy ]]; then
+		aside_packages=("${OMARCHY_PACKAGES[@]}")
+	else
+		aside_packages=("${SERVER_PACKAGES[@]}")
+	fi
 	stamp="$(date +%s)"
-	for pkg in "${OMARCHY_PACKAGES[@]}"; do
+	for pkg in "${aside_packages[@]}"; do
 		while IFS= read -r file; do
 			target="$HOME/${file#"$DOTFILES/$pkg/"}"
 			if [[ -e "$target" && ! -L "$target" ]]; then

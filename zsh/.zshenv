@@ -1,6 +1,18 @@
-. "$HOME/.cargo/env"
+[[ -r "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
 
-export SSH_AUTH_SOCK=~/.1password/agent.sock
+# Local 1Password agent on the desktops. Over SSH (server profile) use the
+# forwarded agent: a fresh login keeps the socket sshd hands over, which
+# ~/.ssh/rc (run through this shell) links to ~/.ssh/agent.sock; tmux panes
+# outlive their login, so they use that stable link instead.
+if [[ -n "$SSH_CONNECTION" ]]; then
+  if [[ -z "$TMUX" && -S "$SSH_AUTH_SOCK" ]]; then
+    :
+  elif [[ -S ~/.ssh/agent.sock ]]; then
+    export SSH_AUTH_SOCK=~/.ssh/agent.sock
+  fi
+else
+  export SSH_AUTH_SOCK=~/.1password/agent.sock
+fi
 
 # Canonical PATH for all zsh instances (login, interactive, scripts).
 # typeset -U dedupes against whatever the session already provides.

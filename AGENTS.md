@@ -17,6 +17,7 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── install.sh             # Deploys all configs using stow
 ├── alacritty/             # Terminal emulator config (yml = live on 0.11, toml = post-0.13)
 ├── bash/                  # Omarchy bash: sources Omarchy's rc, adds tmux auto-attach + hooks
+├── claude/                # Claude Code settings.json + statusline.sh
 ├── environment.d/         # systemd user-session environment
 ├── git/                   # Git identity, signing, credential helper
 ├── hypr/                  # Hyprland overrides layered on Omarchy's defaults
@@ -84,6 +85,14 @@ This runs `stow` to symlink config folders to `~/.dotfiles`. Run from the reposi
 - **omarchy** (`/usr/share/omarchy` exists): `COMMON_PACKAGES` +
   `OMARCHY_PACKAGES`. Installs only stow, and moves aside the real files Omarchy
   wrote for paths we replace (e.g. `~/.bashrc` → `~/.bashrc.pre-dotfiles.<ts>`).
+
+- **server** (only when run as `DOTFILES_PROFILE=server ./install.sh`; never
+  auto-detected): headless boxes such as a remote dev VPS. Stows
+  `SERVER_PACKAGES`, a subset of the other lists (terminal tools plus zsh, no
+  desktop packages and no `ssh`, whose 1Password `IdentityAgent` would shadow
+  the forwarded agent). On Debian it apt-installs stow/zsh/tmux/fzf/starship/
+  gh/direnv, switches the login shell to zsh, and moves aside distro files that
+  stow would otherwise refuse to replace.
 
 Every package directory must be in exactly one list in `install.sh`, or it
 exits with a diff, so add new packages there. Keep shared packages working on

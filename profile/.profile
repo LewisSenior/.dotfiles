@@ -27,4 +27,4 @@ if [ -d "$HOME/.local/bin" ] ; then
 fi
 
 export PATH="$PATH:/opt/nvim-linux-x86_64/bin:/opt/Postman:/usr/sbin:/usr/pgadmin4/bin:$HOME/.local/bin/scripts:/snap/bin:$HOME/.local/bin/odin"
-. "$HOME/.cargo/env"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
