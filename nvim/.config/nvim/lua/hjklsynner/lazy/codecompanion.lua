@@ -20,7 +20,7 @@ return {
         			show_result_in_chat = true,      -- Show tool results directly in chat buffer
         			format_tool = nil,               -- function(tool_name:string, tool: CodeCompanion.Agent.Tool) : string Function to format tool names to show in the chat buffer
         -- MCP Resources
-        			make_vars = true,                -- Convert MCP resources to #variables for prompts
+        			make_vars = false,               -- off: mcphub still targets codecompanion's old chat.variables table (renamed editor_context)
         -- MCP Prompts 
         			make_slash_commands = true,      -- Add MCP prompts as /slash commands
       			}
@@ -28,7 +28,7 @@ return {
   		},
 		strategies = {
 			chat = {
-				adapter = "copilot",
+				adapter = "claude_code", -- ACP agent via claude-agent-acp (mise npm:@agentclientprotocol/claude-agent-acp); uses your `claude` login
 				system_prompt = [[
         			You are a helpful coding assistant integrated into Neovim.
         			You can automatically use available MCP tools (e.g., code search, file edit)
@@ -67,28 +67,19 @@ return {
 	}
     })
 
+	vim.keymap.set({ "n", "v" }, "<leader>cc", "<cmd>CodeCompanionChat Toggle<cr>", { desc = "CodeCompanion: toggle chat" })
+
 	vim.keymap.set("n", "<leader>am", function()
   require("codecompanion").prompt("mcp")
 end, { desc = "CodeCompanion: MCP chat" })
 
-	local treesitter_opt = {
-		ensure_installed = { "php", "html", "blade", "php_only", "odin" },
-		highlight = {
-			enable = true,
-		},
-	}
-
-	require("nvim-treesitter.configs").setup(treesitter_opt)
-
-	local parser_config = require "nvim-treesitter.parsers".get_parser_configs()
-	parser_config.blade = {
-		install_info = {
-        	url = "https://github.com/EmranMR/tree-sitter-blade",
-        	files = { "src/parser.c" },
-        	branch = "main",
-    	},
-    	filetype = "blade",
-	}
+	-- nvim-treesitter's main branch dropped nvim-treesitter.configs; blade/php_only/odin now ship built in
+	local ts_langs = { "php", "html", "blade", "php_only", "odin" }
+	require("nvim-treesitter").install(ts_langs)
+	vim.api.nvim_create_autocmd("FileType", {
+		pattern = { "php", "html", "blade", "odin" },
+		callback = function() pcall(vim.treesitter.start) end,
+	})
 
 	vim.filetype.add({
 		pattern = {
