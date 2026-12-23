@@ -17,5 +17,8 @@
   "skipDangerousModePermissionPrompt": true,
   "skipWorkflowUsageWarning": true,
   "theme": "dark-ansi",
-  "voiceEnabled": true
+  "voiceEnabled": true,
+  "enabledPlugins": {
+    "postman@claude-plugins-official": true
+  }
 }
