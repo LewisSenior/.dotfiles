@@ -18,3 +18,7 @@
 	gpgsign = true
 [tag]
 	gpgsign = true
+# Host-local overrides, untracked: a headless host's own signing key, extra
+# credential helpers. Last, so it wins; git skips it when the file is missing.
+[include]
+	path = ~/.gitconfig.local
