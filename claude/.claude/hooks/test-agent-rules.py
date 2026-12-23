@@ -85,6 +85,11 @@ cases = [
  ("bash: cd network && skill script -> allow", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "cd ~/PineMedia/network && python3 .agents/skills/librenms/scripts/librenms.py devices"}, None, None),
  ("bash: skill script + other network file -> cross", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "cd ~/PineMedia/network && python3 .agents/skills/x/s.py && cat ~/PineMedia/network/configs/router1.rsc"}, "belongs to network", None),
  ("bash: cd network alone -> cross", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "cd ~/PineMedia/network && git log"}, "belongs to network", None),
+ ("delegate: claude-agent naming other repo -> allow", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "claude-agent --wait ~/PineMedia/portal \"what does ~/PineMedia/portal/src do? && ls ../portal\""}, None, None),
+ ("delegate: coordinator cd ~/tmp && claude-agent -> allow", "loki", f"{H}", "Bash", {"command": "cd ~/tmp && claude-agent --wait ~/PineMedia/portal 'q'"}, None, None),
+ ("delegate: ls other repo then claude-agent -> cross", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "ls ~/PineMedia/portal; claude-agent ~/PineMedia/portal 'q'"}, "belongs to portal", None),
+ ("delegate: cd other repo && claude-agent -> cross", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "cd ~/PineMedia/portal && claude-agent . 'q'"}, "belongs to portal", None),
+ ("bash: multiline with other repo on line 2 -> cross", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "echo hi\ncat ~/PineMedia/portal/x"}, "belongs to portal", None),
  # git
  ("git: push main in PR repo -> deny", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "git push origin main"}, "merges through PRs", None),
  ("git: bare push on main -> deny", "lewis-dev", f"{PM}/webapp", "Bash", {"command": "git push"}, "merges through PRs", None),

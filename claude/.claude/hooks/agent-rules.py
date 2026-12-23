@@ -281,16 +281,45 @@ HOME_PATH = re.compile(
 WRITE_VERBS = re.compile(r"(>|\btee\b|\bcp\b|\bmv\b|\bsed\s+-i|\brm\b|\bln\b|\binstall\b|\btruncate\b|\bpython|\bperl\b|\bdd\b)")
 
 
-def bash_paths(command, cwd):
-    found = [m.group(0) for m in HOME_PATH.finditer(command)]
+# Commands whose arguments name other repos on purpose: delegating to the
+# agent there is what the cross-repo rule asks for.
+DELEGATES = {"claude-agent"}
+OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&", "(", ")"}
+
+
+def bash_commands(command):
+    """Split a script into simple commands (token lists), honouring quotes, so a
+    quoted prompt stays one token and `a && b` is two commands."""
+    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
     try:
-        tokens = shlex.split(command, comments=False, posix=True)
+        tokens = list(lexer)
     except ValueError:
         tokens = command.split()
+    commands, current = [], []
     for tok in tokens:
-        tok = tok.split("=", 1)[1] if re.match(r"^-{0,2}[\w.-]+=", tok) else tok
-        if tok.startswith(("../", "./")) or tok == "..":
-            found.append(tok)
+        if tok in OPERATORS or set(tok) <= set("&|;()"):
+            if current:
+                commands.append(current)
+            current = []
+        else:
+            current.append(tok)
+    if current:
+        commands.append(current)
+    return commands
+
+
+def bash_paths(command, cwd):
+    found = []
+    for words in bash_commands(command):
+        verb = next((w for w in words if not re.match(r"^\w+=", w)), "")
+        if Path(verb).name in DELEGATES:
+            continue
+        for tok in words:
+            found += [m.group(0) for m in HOME_PATH.finditer(tok)]
+            tok = tok.split("=", 1)[1] if re.match(r"^-{0,2}[\w.-]+=", tok) else tok
+            if tok.startswith(("../", "./")) or tok == "..":
+                found.append(tok)
     return [p for p in (resolve(f, cwd) for f in found) if p is not None]
 
 
@@ -516,7 +545,8 @@ def session_start(event):
             else:
                 lines.append(
                     "The main checkout holds uncommitted work that isn't this session's. Leave those files "
-                    f"alone. Before anything else, start its resolver: `claude-agent --dirty {tilde(repo.main_top)}` "
+                    f"alone. For a read-only request, mention the work in your answer and go on. Otherwise, "
+                    f"before anything else, start its resolver: `claude-agent --dirty {tilde(repo.main_top)}` "
                     "(no --wait), then do this task in a fresh worktree (`wt-new`), which branches from "
                     f"origin/{default} without that work."
                 )
