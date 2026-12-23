@@ -1,6 +1,14 @@
 # Omarchy environment (OMARCHY_PATH + PATH), needed even for non-interactive shells
 [[ -r /usr/share/omarchy/default/bash/env-bootstrap ]] && source /usr/share/omarchy/default/bash/env-bootstrap
 
+# 1Password's SSH agent, for ssh and git commit signing. The desktop session
+# gets it from ~/.config/uwsm/env.d/20-ssh-agent; this covers shells started
+# before that login, or by a herdr server that predates it. Over SSH, keep the
+# forwarded agent. zsh (lewis-dev) does the same in .zshenv.
+if [[ -z $SSH_CONNECTION && -S $HOME/.1password/agent.sock ]]; then
+    export SSH_AUTH_SOCK="$HOME/.1password/agent.sock"
+fi
+
 # If not running interactively, don't do anything else (leave this above the rc source)
 [[ $- != *i* ]] && return
 
