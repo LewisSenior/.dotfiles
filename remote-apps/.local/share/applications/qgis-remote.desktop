@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=QGIS (lewis-dev)
+GenericName=Geographic Information System
+Comment=QGIS running on the lewis-dev VPS, displayed here over waypipe
+# DISPLAY is never used, but QGIS refuses to start without it; Qt5 needs the
+# platform forced or it tries X11 and exits. The VPS has no GPU, so frames are
+# shm buffers (--video only encodes dmabufs); zstd sends less of them than lz4.
+Exec=waypipe --compress=zstd ssh lewis-dev env DISPLAY=:0 QT_QPA_PLATFORM=wayland qgis
+Icon=qgis-remote
+Terminal=false
+Categories=Science;Geography;
+Keywords=qgis;gis;map;waypipe;remote;
+StartupNotify=false

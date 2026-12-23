@@ -21,7 +21,7 @@ fi
 # list (checked below), so a new package can't silently land on the wrong desktop.
 COMMON_PACKAGES=(claude git mcphub nvim onedrive opencode pgsql pi pipewire ranger ssh starship tmux wireplumber xwork)
 SWAY_PACKAGES=(alacritty environment.d kanshi profile scripts sway systemd waybar zsh)
-OMARCHY_PACKAGES=(bash hypr tmux-omarchy)
+OMARCHY_PACKAGES=(bash hypr omarchy remote-apps tmux-omarchy)
 # The server profile reuses packages from the lists above rather than owning
 # any: the terminal tools plus zsh (tmux's default-shell). ssh is left out
 # because its config pins IdentityAgent to the local 1Password socket, which

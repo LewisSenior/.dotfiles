@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Chromium (lewis-dev)
+GenericName=Web Browser
+Comment=Chromium running on the lewis-dev VPS, displayed here over waypipe
+# Force native Wayland so Chromium doesn't fall back to XWayland/X11. The VPS
+# has no GPU, so disable it rather than let Chromium probe and log errors;
+# frames are shm buffers, which zstd compresses better than lz4.
+Exec=waypipe --compress=zstd ssh lewis-dev chromium --ozone-platform=wayland --disable-gpu
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=chromium;browser;web;waypipe;remote;
+StartupNotify=false
