@@ -2,6 +2,10 @@
 # herdr port of tmux-join-pane: pick another tab in this workspace and pull
 # its pane in beside the focused one. -v stacks it below (default), -h puts it
 # to the right, as tmux join-pane -v/-h did.
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 split=down
 [[ ${1:--v} == -h ]] && split=right
 

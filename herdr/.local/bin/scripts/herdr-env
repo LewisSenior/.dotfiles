@@ -9,6 +9,10 @@
 #   herdr-env toggle             focused pane (prefix E), flips and records host
 #   herdr-env status             focused pane, for the tab bar (tab_bar_right)
 #   herdr-env psql-update        calling pane, from ~/.psqlrc's prompt
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 SOURCE=dotfiles-env
 HOSTS_FILE="$HOME/.config/tmux-env-hosts"
 

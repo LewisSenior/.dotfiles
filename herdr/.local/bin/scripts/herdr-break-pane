@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
 # tmux break-pane -d: move the focused pane to a new tab, staying where you are.
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 pane=$(herdr pane current | jq -r '.result.pane.pane_id') || exit 1
 herdr pane move "$pane" --new-tab --no-focus >/dev/null

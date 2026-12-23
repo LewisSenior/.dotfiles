@@ -2,6 +2,10 @@
 # herdr port of tmux-kill-default-windows: close the tabs in the focused
 # workspace that were never used (still "~adj-noun", see herdr-tab-name) or
 # that hold a backgrounded mtr/ping (see herdr-popup-persist).
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 ws=$(herdr pane current | jq -r '.result.pane.workspace_id') || exit 1
 herdr tab list --workspace "$ws" \
     | jq -r '.result.tabs[] | select(.label | test("^(~|mtr:|ping:)")) | .tab_id' \

@@ -3,6 +3,10 @@
 # command-prompt did, and runs the command in this popup. When the popup closes
 # the command carries on in a background tab named "cmd:target", which
 # herdr-kill-default-tabs (prefix x) cleans up.
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 cmd="$1"
 read -r -e -p "$cmd: " args || exit 0
 [[ -z $args ]] && exit 0

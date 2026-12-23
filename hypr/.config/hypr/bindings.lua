@@ -83,6 +83,11 @@ o.bind("SUPER + SHIFT + N", "Open notification history", "omarchy-shell notifica
 hl.unbind("SUPER + SHIFT + RETURN")
 o.bind("SUPER + SHIFT + RETURN", "Terminal on lewis-dev", "omarchy-launch-terminal ssh -t lewis-dev tmux new-session -A -s main")
 
+-- Switch the focused herdr window to another machine (Local or a saved SSH
+-- machine). A desktop key rather than a herdr one so it works whichever
+-- machine the window is showing; see herdr-machine-picker.
+o.bind("SUPER + ALT + M", "herdr: switch machine", "~/.local/bin/scripts/herdr-machine-picker")
+
 -- Dictation keys from before Alt + Space and Right Alt became the defaults.
 -- Remove these lines to give the keys back to applications.
 if o.dictation_installed and o.dictation_installed() then

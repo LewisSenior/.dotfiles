@@ -150,6 +150,14 @@ Its panes get the forwarded agent through `~/.ssh/agent.sock` (see `.zshenv`):
 the systemd-started server has no `SSH_CONNECTION`, and herdr's own SSH
 connection (`ForwardAgent yes`) is what keeps that link live.
 
+Custom commands (`prefix+f` and the rest) run on the machine the TUI is showing, so the
+sessionizer there lists that machine's own tabs and folders. herdr 0.9.5 has no API to switch
+the TUI's machine, so `herdr-machine-picker` (Hyprland `SUPER+ALT+M`, not a herdr key, so it
+works from lewis-dev too) opens a floating fzf of machines and then *types* `prefix+s`, Up/Down
+to the target machine's focused workspace, Enter into the herdr window with `wtype`. It
+assumes the picker walks Local then saved machines in catalog order, skipping disconnected
+ones, starting from the current workspace. `prefix+g` (Goto) also crosses machines by hand.
+
 `herdr/.config/herdr/config.toml` mirrors `tmux/.tmux.conf` key for key (session →
 workspace, window → tab). The binds that ran tmux scripts call herdr ports in
 `herdr/.local/bin/scripts/`:

@@ -5,6 +5,10 @@
 # already is. Works inside herdr (the f/t/H keys, nvim's <C-f>) and outside it,
 # where it attaches afterwards.
 
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
+
 workspaces() { herdr workspace list 2>/dev/null; }
 
 if [[ $# -eq 1 ]]; then

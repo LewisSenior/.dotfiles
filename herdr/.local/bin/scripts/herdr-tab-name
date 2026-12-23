@@ -3,6 +3,10 @@
 # escape the shell hooks print: `herdr-tab-name <command>` after each command.
 # `herdr-tab-name --default` gives a fresh tab tmux-window-name's "~adj-noun",
 # which marks it as unused for herdr-kill-default-tabs.
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
 [[ -n $HERDR_PANE_ID && -z $HERDR_TAB_LOCK ]] || exit 0
 
 # HERDR_PANE_ID keeps resolving for this process even after a pane move.

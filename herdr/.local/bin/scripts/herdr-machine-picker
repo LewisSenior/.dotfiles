@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Pick a herdr machine (Local or a saved SSH machine) and switch the focused
+# herdr window to it. Bound to a Hyprland key, not a herdr one: herdr runs its
+# custom commands on whichever machine the window shows, and lewis-dev can't
+# type into this laptop's window.
+#
+# herdr 0.9.5 has no API to change which machine a window shows, so this types
+# the keys for you: prefix+s (workspace_picker), Up/Down to the target
+# machine's focused workspace, Enter. That depends on two things herdr's docs
+# describe: the picker walks workspaces across connected machines in sidebar
+# order (Local, then saved machines in catalog order), starting at the one you
+# are on. If herdr changes either, this lands on the wrong workspace.
+
+# A herdr server started by systemd (lewis-dev) runs custom commands with
+# systemd's PATH, which lacks ~/.local/bin, where herdr lives there.
+PATH="$HOME/.local/bin:$PATH"
+
+set -u
+
+prefix_key=a          # config.toml: prefix = "ctrl+a"
+picker_key=s          # config.toml: workspace_picker = "prefix+s"
+state=${XDG_STATE_HOME:-$HOME/.local/state}/herdr/client/endpoint-selection.json
+
+# --pick <file>: the fzf half, run inside the floating terminal.
+if [[ ${1:-} == --pick ]]; then
+    current=$(jq -r '.selected_profile // ""' "$state" 2>/dev/null)
+    {
+        mark=" "; [[ -z $current ]] && mark="•"
+        echo "$mark Local ($(hostnamectl hostname 2>/dev/null || hostname))	local"
+        herdr machine list --json 2>/dev/null | jq -r --arg cur "$current" '
+            .[] | select(.enabled)
+            | "\(if .id == $cur then "•" else " " end) \(.label)\t\(.id)"'
+    } | fzf --prompt="machine » " --with-nth=1 --delimiter=$'\t' --reverse \
+        | cut -f2 > "$2"
+    exit 0
+fi
+
+# Only act on a window that is running a herdr client.
+read -r win pid < <(hyprctl activewindow -j | jq -r '"\(.address) \(.pid)"')
+is_herdr_window() {
+    local p
+    for p in $(pgrep -x herdr); do
+        while [[ $p -gt 1 ]]; do
+            [[ $p == "$pid" ]] && return 0
+            p=$(ps -o ppid= -p "$p" | tr -d ' ')
+            [[ -z $p ]] && break
+        done
+    done
+    return 1
+}
+if ! is_herdr_window; then
+    notify-send "herdr machine picker" "Focus a herdr window first."
+    exit 0
+fi
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+foot --app-id=TUI.float --title="herdr machines" "$0" --pick "$out"
+target=$(<"$out")
+[[ -z $target ]] && exit 0
+
+current=$(jq -r '.selected_profile // "local"' "$state" 2>/dev/null)
+[[ $target == "$current" ]] && exit 0
+
+# Sidebar order: Local, then enabled machines that are connected. The picker
+# skips disconnected machines, so they get no rows here either.
+mapfile -t ids < <(
+    echo local
+    herdr machine status --json 2>/dev/null \
+        | jq -r '.[] | select(.status == "reachable") | .id' \
+        | grep -Fxf - <(herdr machine list --json | jq -r '.[] | select(.enabled) | .id')
+)
+
+# Row of each machine's focused workspace, counting every workspace above it.
+row=0 cur_row="" tgt_row=""
+for id in "${ids[@]}"; do
+    if [[ $id == local ]]; then args=(); else args=(--machine "$id"); fi
+    ws=$(timeout 3 herdr "${args[@]}" workspace list 2>/dev/null) || continue
+    count=$(jq '.result.workspaces | length' <<<"$ws")
+    focused=$(jq '.result.workspaces | sort_by(.number) | map(.focused) | index(true) // 0' <<<"$ws")
+    [[ $id == "$current" ]] && cur_row=$((row + focused))
+    [[ $id == "$target" ]] && tgt_row=$((row + focused))
+    row=$((row + count))
+done
+if [[ -z $cur_row || -z $tgt_row ]]; then
+    notify-send "herdr machine picker" "That machine isn't connected."
+    exit 0
+fi
+
+delta=$((tgt_row - cur_row))
+key=Down; ((delta < 0)) && { key=Up; delta=$((-delta)); }
+moves=()
+for ((i = 0; i < delta; i++)); do moves+=(-k "$key"); done
+
+hyprctl dispatch "hl.dsp.focus({ window = \"address:$win\" })" >/dev/null
+sleep 0.1
+wtype -d 15 -M ctrl "$prefix_key" -m ctrl -s 40 "$picker_key" -s 80 "${moves[@]}" -s 40 -k Return
