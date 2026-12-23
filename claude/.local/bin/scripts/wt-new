@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Make a git worktree for a code change and print its path.
+#
+#   wt-new [<repo>] <type>/<slug>      e.g. wt-new ~/PineMedia/webapp fix/login-timeout
+#
+# The worktree goes to ~/worktrees/<repo>/<type>-<slug> on a new branch
+# <type>/<slug>, from a freshly fetched origin/<default branch>. An existing
+# worktree for that branch is reused. <repo> defaults to the repo of the current
+# directory (any of its worktrees works too). The worktree also opens as a herdr
+# workspace labelled <repo>:<type>-<slug> when herdr is running, so it shows in
+# the sidebar; wt-prune closes it again.
+set -euo pipefail
+
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ $# -ge 1 && $1 != -h && $1 != --help ]] || usage
+if [[ $# -ge 2 ]]; then repo=${1/#\~/$HOME}; branch=$2; else repo=$PWD; branch=$1; fi
+[[ $branch == */* ]] || { echo "wt-new: name the branch <type>/<slug>, e.g. fix/login-timeout" >&2; exit 2; }
+
+common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
+main=$(dirname "$common")
+name=$(basename "$main"); name=${name#.}
+default=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
+default=${default#origin/}; default=${default:-main}
+slug=${branch//\//-}
+path=$HOME/worktrees/$name/$slug
+
+existing=$(git -C "$main" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w=substr($0,10)} $0=="branch "b{print w}')
+if [[ -n $existing ]]; then
+    echo "$existing"
+    exit 0
+fi
+
+git -C "$main" fetch --quiet origin "$default"
+mkdir -p "$(dirname "$path")"
+if git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
+    git -C "$main" worktree add --quiet "$path" "$branch"
+else
+    git -C "$main" worktree add --quiet --no-track -b "$branch" "$path" "origin/$default"
+fi
+
+if command -v herdr >/dev/null && herdr workspace list >/dev/null 2>&1; then
+    herdr worktree open --cwd "$main" --path "$path" --label "$name:$slug" --no-focus >/dev/null 2>&1 \
+        || echo "wt-new: worktree made, but herdr did not open it as a workspace" >&2
+fi
+echo "$path"

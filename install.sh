@@ -166,6 +166,22 @@ fi
 cd "$DOTFILES"
 stow --restow --target="$HOME" "${PACKAGES[@]}"
 
+# Private work skills and rules for Claude Code live in their own repo, since
+# this one is public. Stow it only where it's checked out; real files already in
+# its way (skills copied in by hand) are moved aside first.
+PRIVATE_SKILLS="$HOME/PineMedia/agent-skills"
+if [[ -d "$PRIVATE_SKILLS/.claude" ]]; then
+	stamp="$(date +%s)"
+	while IFS= read -r file; do
+		target="$HOME/${file#"$PRIVATE_SKILLS/"}"
+		if [[ -e "$target" && ! -L "$target" ]]; then
+			mv "$target" "$target.pre-agent-skills.$stamp"
+			echo "moved $target aside to $target.pre-agent-skills.$stamp"
+		fi
+	done < <(find "$PRIVATE_SKILLS/.claude" -type f)
+	stow --restow --dir="$(dirname "$PRIVATE_SKILLS")" --target="$HOME" "$(basename "$PRIVATE_SKILLS")"
+fi
+
 # NetworkManager dispatcher scripts must be root-owned real files, so they're
 # copied rather than stowed. The script goes in wherever NetworkManager runs:
 # its LAN and Proton VPN rules need no config. The bypass config holds real

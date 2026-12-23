@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Remove worktrees under ~/worktrees whose work has landed.
+#
+#   wt-prune               list what would go, and why (a dry run)
+#   wt-prune --yes         remove those
+#   wt-prune [--yes] PATH  only these worktrees (ship-it uses this after a merge)
+#
+# A worktree goes when its tree is clean and its branch is merged into
+# origin/<default>, or its upstream branch is gone (a squash-merged PR whose
+# branch GitHub deleted). Anything with uncommitted changes, or commits on a
+# branch that was never pushed, stays and is listed as kept. Removing one also
+# deletes its local branch and closes its herdr workspace (<repo>:<slug>).
+set -euo pipefail
+
+yes=0; paths=()
+for a in "$@"; do
+    case $a in
+        --yes) yes=1 ;;
+        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) paths+=("$(realpath "${a/#\~/$HOME}")") ;;
+    esac
+done
+if [[ ${#paths[@]} -eq 0 ]]; then
+    shopt -s nullglob
+    for d in "$HOME"/worktrees/*/*/; do paths+=("${d%/}"); done
+fi
+[[ ${#paths[@]} -gt 0 ]] || { echo "no worktrees under ~/worktrees"; exit 0; }
+
+declare -A fetched
+herdr_ok=0; command -v herdr >/dev/null && herdr workspace list >/dev/null 2>&1 && herdr_ok=1
+
+for wt in "${paths[@]}"; do
+    if [[ ! -f $wt/.git ]]; then echo "skip  $wt: not a linked worktree"; continue; fi
+    main=$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")
+    name=$(basename "$main"); name=${name#.}
+    branch=$(git -C "$wt" symbolic-ref --short HEAD 2>/dev/null || echo "")
+    if [[ -z ${fetched[$main]:-} ]]; then
+        git -C "$main" fetch --quiet --prune origin 2>/dev/null || echo "warn  $name: fetch failed; judging on stale refs"
+        fetched[$main]=1
+    fi
+    default=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+    if [[ -n $(git -C "$wt" status --porcelain) ]]; then echo "keep  $wt: uncommitted changes"; continue; fi
+    # A branch that was never pushed has no upstream: it is work in progress,
+    # even when it has no commits yet (a fresh worktree is an ancestor of main).
+    upstream=""; track=""
+    if [[ -n $branch ]]; then
+        upstream=$(git -C "$main" for-each-ref --format='%(upstream)' "refs/heads/$branch")
+        track=$(git -C "$main" for-each-ref --format='%(upstream:track)' "refs/heads/$branch")
+    fi
+    # Tracking the default branch itself (git's default for `worktree add -b x
+    # origin/main`) says nothing about this branch having been pushed.
+    [[ $upstream == "refs/remotes/$default" ]] && upstream=""
+    if [[ -z $upstream ]]; then echo "keep  $wt: ${branch:-detached HEAD} was never pushed"; continue; fi
+    why=""
+    if [[ $track == "[gone]" ]]; then
+        why="upstream branch deleted"
+    elif git -C "$wt" merge-base --is-ancestor HEAD "$default"; then
+        why="merged into $default"
+    fi
+    if [[ -z $why ]]; then echo "keep  $wt: $branch has commits not on $default"; continue; fi
+    if [[ $yes == 0 ]]; then echo "would remove  $wt ($why)"; continue; fi
+    git -C "$main" worktree remove "$wt"
+    [[ -n $branch ]] && git -C "$main" branch -D --quiet "$branch"
+    rmdir "$(dirname "$wt")" 2>/dev/null || true
+    if [[ $herdr_ok == 1 ]]; then
+        label="$name:$(basename "$wt")"
+        ws=$(herdr workspace list | jq -r --arg l "$label" '.result.workspaces[] | select(.label == $l) | .workspace_id' | head -n1)
+        [[ -n $ws ]] && herdr workspace close "$ws" >/dev/null
+    fi
+    echo "removed  $wt ($why)"
+done

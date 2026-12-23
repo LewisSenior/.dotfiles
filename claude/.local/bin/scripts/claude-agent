@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Start or prompt a Claude agent in a repo, through herdr, on lewis-dev.
+#
+#   claude-agent [--wait] [--timeout MIN] [--name NAME] <repo> "<prompt>"
+#   claude-agent --handoff <repo> "<prompt>"   hand this task over; no wait
+#   claude-agent --dirty <repo>                resolver for the main checkout's uncommitted work
+#   claude-agent --read NAME [LINES]           what the agent has said so far
+#   claude-agent --wait-for NAME [MIN]         block until it settles, then --read
+#   claude-agent --list                        agents on the target machine
+#
+# One herdr workspace per repo (labelled with the repo's name); each agent gets
+# its own tab in it, named after the agent. An existing agent of the same name
+# is reused, so follow-ups keep their context. From any host but lewis-dev the
+# commands go to lewis-dev's herdr server (`herdr --machine lewis-dev`);
+# --local keeps them on this host, for repos that must stay local.
+#
+# Exit codes: 0 ok, 1 error, 2 usage, 3 agent waiting at a prompt (folder trust,
+# a permission dialog) that the user must answer in herdr.
+set -euo pipefail
+
+DEV_HOST=lewis-dev
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+wait=0 timeout_min=30 name="" mode=prompt local=0 role=""
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --wait) wait=1 ;;
+        --timeout) timeout_min=$2; shift ;;
+        --name) name=$2; shift ;;
+        --handoff) mode=handoff ;;
+        --dirty) mode=dirty ;;
+        --read) mode=read ;;
+        --wait-for) mode=waitfor ;;
+        --list) mode=list ;;
+        --local) local=1 ;;
+        -h|--help) usage ;;
+        --) shift; break ;;
+        -*) echo "claude-agent: unknown option $1" >&2; usage ;;
+        *) break ;;
+    esac
+    shift
+done
+
+if [[ $local == 1 || $(hostname -s) == "$DEV_HOST" ]]; then
+    H=(herdr); where=$(hostname -s)
+else
+    H=(herdr --machine "$DEV_HOST"); where=$DEV_HOST
+fi
+
+# herdr prints JSON errors on stderr; surface the code and message.
+hd() {
+    local out err rc
+    err=$(mktemp)
+    out=$("${H[@]}" "$@" 2>"$err") && rc=0 || rc=$?
+    if [[ $rc != 0 ]]; then
+        jq -r '.error | "herdr \(.code): \(.message)"' <"$err" >&2 2>/dev/null || cat "$err" >&2
+        rm -f "$err"; return "$rc"
+    fi
+    rm -f "$err"; printf '%s\n' "$out"
+}
+
+agent_status() { hd agent get "$1" 2>/dev/null | jq -r '.result.agent.agent_status // .result.agent_status // "unknown"'; }
+
+case $mode in
+    list) hd agent list | jq -r '.result.agents[]? | "\(.name // .pane_id)\t\(.agent_status)\t\(.cwd // "")"'; exit ;;
+    read)
+        [[ $# -ge 1 ]] || usage
+        hd agent read "$1" --source recent-unwrapped --lines "${2:-200}" | cat -s; exit ;;
+    waitfor)
+        [[ $# -ge 1 ]] || usage
+        hd agent wait "$1" --timeout $(( ${2:-$timeout_min} * 60000 )) >/dev/null
+        hd agent read "$1" --source recent-unwrapped --lines 200 | cat -s; exit ;;
+esac
+
+[[ $# -ge 1 ]] || usage
+repo=${1/#\~/$HOME}; repo=${repo%/}
+[[ $repo == /* ]] || repo=$PWD/$repo
+repo_name=$(basename "$repo"); repo_name=${repo_name#.}
+
+# The calling session's repo, for the agent's name and the note on its prompt.
+caller_top=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | xargs -r dirname 2>/dev/null || true)
+caller=$(basename "${caller_top:-coordinator}"); caller=${caller#.}
+slug() { tr -c 'a-zA-Z0-9_\n-' '-' <<<"$1" | tr -s '-'; }
+
+case $mode in
+    dirty)
+        name=${name:-$repo_name-dirty}; role=dirty; wait=0
+        prompt="The main checkout of $repo_name ($repo) has uncommitted changes that no current task owns. Find out what they are and where they came from (git status, git diff, git stash list, recent sessions via the find-session skill). Then either commit them on a branch and open a PR via ship-it, or stash them under a descriptive name, or ask the user, and say which you did. Ask the user before discarding anything. Done when the main checkout is clean on its default branch." ;;
+    handoff)
+        [[ $# -ge 2 ]] || usage
+        name=${name:-$repo_name-handoff}; wait=0; prompt=$2 ;;
+    prompt)
+        [[ $# -ge 2 ]] || usage
+        name=${name:-$repo_name-for-$caller}; prompt=$2 ;;
+esac
+name=$(slug "$name")
+
+if [[ $wait == 1 ]]; then
+    note="[Sent by the Claude session in $caller through claude-agent; it is waiting for your reply. Put the complete answer in your final message: that message is all it reads back.]"
+else
+    note="[Sent by the Claude session in $caller through claude-agent. It is not waiting; it checks back later with claude-agent --read $name. End with a short summary of what you did and what is left.]"
+fi
+text="$note
+
+$prompt"
+
+status=$(agent_status "$name" || true)
+if [[ -n $status && $status != unknown ]]; then
+    case $status in
+        working) echo "claude-agent: $name is busy. Wait with: claude-agent --wait-for $name, then prompt it again." >&2; exit 1 ;;
+        blocked) echo "claude-agent: $name is waiting at a prompt for the user. See: claude-agent --read $name" >&2; exit 3 ;;
+    esac
+    echo "reusing agent $name on $where"
+else
+    ws_json=$(hd workspace list)
+    ws=$(jq -r --arg l "$repo_name" '.result.workspaces[] | select(.label == $l) | .workspace_id' <<<"$ws_json" | head -n1)
+    first_tab=""
+    if [[ -z $ws ]]; then
+        created=$(hd workspace create --cwd "$repo" --label "$repo_name" --no-focus)
+        ws=$(jq -r '.result.workspace.workspace_id' <<<"$created")
+        first_tab=$(jq -r '.result.tab.tab_id' <<<"$created")
+    fi
+    tab_args=(tab create --workspace "$ws" --cwd "$repo" --label "$name")
+    [[ -n $role ]] && tab_args+=(--env "CLAUDE_AGENT_ROLE=$role")
+    tab=$(hd "${tab_args[@]}")
+    pane=$(jq -r '.result.root_pane.pane_id' <<<"$tab")
+    # The workspace's own first tab is an empty shell this script made; drop it.
+    [[ -n $first_tab ]] && hd tab close "$first_tab" >/dev/null || true
+    if ! hd agent start "$name" --kind claude --pane "$pane" --timeout 90000 >/dev/null; then
+        echo "claude-agent: Claude in $name on $where is not ready, most likely at the folder-trust prompt. Ask the user to answer it in herdr (workspace $repo_name, tab $name), then run this again." >&2
+        exit 3
+    fi
+    echo "started agent $name on $where (workspace $repo_name, tab $name)"
+fi
+
+if [[ $wait == 1 ]]; then
+    hd agent prompt "$name" "$text" --wait --timeout $(( timeout_min * 60000 )) >/dev/null || {
+        echo "claude-agent: no settled reply within $timeout_min min; the prompt may still be running. Check: claude-agent --read $name" >&2; exit 1; }
+    if [[ $(agent_status "$name") == blocked ]]; then
+        echo "claude-agent: $name stopped at a prompt for the user (a permission or question). Its screen:" >&2
+        hd agent read "$name" --source recent-unwrapped --lines 60; exit 3
+    fi
+    hd agent read "$name" --source recent-unwrapped --lines 200 | cat -s
+else
+    hd agent prompt "$name" "$text" >/dev/null
+    echo "prompted $name; check back with: claude-agent --read $name   (or --wait-for $name)"
+fi

@@ -52,6 +52,65 @@ Each top-level directory is a stow package that deploys to `$HOME`:
 | **waybar** | Status bar (jsonc config) |
 | **scripts** | Custom utilities in `~/.local/bin/scripts/` |
 | **pi** | pi.dev agent config + hand-written extensions — see below |
+| **claude** | Claude Code settings, global `CLAUDE.md` and generic skills — see below |
+
+### claude (Claude Code)
+
+`claude/.claude/` deploys to `~/.claude/`: `settings.json`, the user-level `CLAUDE.md` (rules
+for every session), and generic skills in `skills/`. Most of those skills are copied from
+`mattpocock/skills` (see `skills/UPSTREAM-mattpocock.md`, MIT licence alongside); `ship-it` and
+`find-session` are hand-written.
+
+This repo is public, so work skills and rules (anything naming Pine Media systems) live in the
+private `~/PineMedia/agent-skills`, a stow package of its own. `install.sh` stows it after the
+profile's packages, only where that checkout exists. Its `.claude/rules/*.md` load as user-level
+rules for every project, so nothing here has to reference them. A skill for one repo belongs in
+that repo's `.claude/skills/`.
+
+#### Operating rules: CLAUDE.md states them, hooks enforce them
+
+The "Where work runs" section of `claude/.claude/CLAUDE.md` holds the rules; anything the
+harness can check mechanically is also a hook, so it holds when the agent forgets. The
+`repo-agents` skill is the how-to the deny messages point at.
+
+| Rule | Where it lives | Why there |
+|------|----------------|-----------|
+| Repo work runs on lewis-dev, not loki | rule + PreToolUse (file writes only) | the hook can't see *why* a task is on loki (op, Chrome, USB), so only writes are blocked and the exceptions are a rule |
+| Long-running work on lewis-dev | rule only | no hook can know how long something will take |
+| Pull before work; dirty main checkout → resolver session | SessionStart | runs before the first prompt, so it can't be skipped |
+| Code changes in a worktree | PreToolUse | "is this file in a main checkout" is a filesystem fact |
+| One repo per session | rule + PreToolUse | paths are checkable; *asking the other repo's agent* is the skill |
+| ship-it | skill + PreToolUse git guard | the workflow is judgement (hunks, PR body, CI fixes); the hook only enforces no push to a PR repo's default branch, no force-push to any default branch, no `--no-verify` |
+
+`claude/.claude/hooks/agent-rules.py` is both hooks (`pre-tool`, `session-start`); its
+docstring defines each rule. Behaviour worth knowing before changing it:
+
+- **The same `settings.json` runs on loki and lewis-dev**, so the loki rule keys on
+  `hostname` = `loki`; other hosts get every rule except that one.
+- **Repos are only what's under `~/PineMedia`, `~/cyberscape`, `~/worktrees` and
+  `~/.dotfiles`**, identified by the main checkout's directory name. Worktrees share their
+  repo's identity, and a path for a repo that only exists on the other host still counts.
+- **Exemptions**: `dotfiles` and `agent-skills` are stow packages, so they're edited locally
+  and commit on main. Any session can *read* them, `~/.claude`, and any repo's
+  `.claude/skills/` or `.agents/skills/`. It can also `cd` to a repo root to run that repo's
+  skill scripts, since the network skills work that way.
+- **Overrides only the user can set**: `CLAUDE_LOCAL=1 claude` lifts the loki rule for one
+  session, and `~/.config/claude/local-repos` (untracked, one path per line, `#` comments)
+  lifts it for a repo. The hook refuses edits to that file.
+- **It fails open.** An exception inside the hook lets the call through with a note on
+  stderr, because a broken guard would otherwise wedge every session. Like the pi gate, it
+  scans Bash for paths by pattern and is a guardrail, not a boundary.
+- **Tests**: `python3 claude/.claude/hooks/test-agent-rules.py` builds a throwaway HOME of git
+  repos and checks every decision. `AGENT_RULES_HOST` fakes the hostname. Hooks inherit
+  Claude Code's environment, so a Bash command in a session can't set it.
+
+The scripts, in `claude/.local/bin/scripts/`:
+
+| Script | Does |
+|--------|------|
+| `claude-agent` | starts or prompts a named Claude agent in a repo through herdr (always lewis-dev unless `--local`): one workspace per repo, one tab per agent, reused by name. `--wait` returns its answer; `--handoff`, `--dirty` (sets `CLAUDE_AGENT_ROLE=dirty`, which the session-start hook reads), `--read`, `--wait-for`, `--list` |
+| `wt-new` | `~/worktrees/<repo>/<type>-<slug>` on branch `<type>/<slug>` from fresh `origin/<default>`, untracked, opened as herdr workspace `<repo>:<slug>` |
+| `wt-prune` | dry run by default; `--yes` removes clean worktrees whose branch is merged or whose upstream is gone, plus the local branch and herdr workspace. A never-pushed branch is always kept |
 
 ### Neovim Plugin Architecture
 
