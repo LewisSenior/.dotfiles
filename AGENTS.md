@@ -12,7 +12,7 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 │   ├── containers/arch-sway/   # Containerfile + build.sh for the desktop image
 │   ├── bin/sway-container-session  # greetd session launcher (→ /usr/local/bin)
 │   ├── greetd/config.toml      # TUI greeter config (→ /etc/greetd)
-│   └── networkmanager/         # Tailscale bypass dispatcher script (→ /etc/NetworkManager, by install.sh)
+│   └── networkmanager/         # Tailscale bypass dispatcher (LAN, per-network prefixes, Proton VPN) → /etc/NetworkManager
 ├── pre-req.sh             # Debian host setup: podman, seatd, greetd/tuigreet
 ├── install.sh             # Deploys all configs using stow
 ├── alacritty/             # Terminal emulator config (yml = live on 0.11, toml = post-0.13)
@@ -106,10 +106,17 @@ usernames, credentials) are never committed. The repo tracks a redacted
 `<file>.example` instead; `install.sh` copies it to `<file>` on first run
 if missing, and the real file is gitignored. Currently: `ssh/.ssh/config` and
 `.host/networkmanager/tailscale-bypass.conf` (network names and prefixes that
-skip Tailscale; `install.sh` copies it and the dispatcher script to
-`/etc/NetworkManager/` once it differs from the example).
+skip Tailscale; `install.sh` copies it to `/etc/NetworkManager/` once it
+differs from the example — the dispatcher script itself is always installed,
+since its LAN and Proton VPN rules need no config).
 Never commit the real files or put real infrastructure values in the
 `.example` templates.
+
+`50-tailscale-bypass` owns ip rule priority 5200 (cleared and rebuilt on every
+NetworkManager event). The Proton VPN rule (`10.2.0.0/16` → table 245447468) is
+deliberately at 5201 and only ever added if missing: putting it in 5200, or
+cycling it, reopens a gap in which Proton's agent connection gets routed into
+tailscale0 and `protonvpn connect` times out. See the script header.
 
 ### Single Config Deployment
 ```bash

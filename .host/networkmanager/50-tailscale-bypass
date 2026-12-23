@@ -1,21 +1,43 @@
 #!/bin/bash
-# NetworkManager dispatcher script (installed by install.sh). On the networks
-# listed in tailscale-bypass.conf, reach the listed prefixes directly instead of
-# through a Tailscale subnet router. On every network, directly connected
-# subnets also bypass Tailscale, so a broad advertised route (e.g. 10.0.0.0/8)
-# can't swallow the local LAN and its gateway. The rules sit at priority 5200,
-# ahead of Tailscale's table 52 rule (5270). Every NetworkManager event
-# re-evaluates them, so they follow the active connections.
+# NetworkManager dispatcher script (installed by install.sh). Keeps traffic
+# that must not enter Tailscale out of a subnet router's broad advertised route
+# (e.g. 10.0.0.0/8 in table 52, rule 5270, with accept-routes on):
+#
+#   5200  directly connected subnets, on every network, so the local LAN and
+#         its gateway stay local; plus, on the networks listed in
+#         tailscale-bypass.conf, the prefixes listed there. This priority
+#         belongs to this script: every NetworkManager event clears it and
+#         rebuilds it, so the rules follow the active connections.
+#   5201  Proton VPN's in-tunnel range (its local agent and DNS at 10.2.0.1),
+#         sent to Proton's own table. Only added when protonvpn is installed.
+#         It sits outside 5200 on purpose: the clear-and-rebuild leaves a
+#         moment with no rule, and when proton0 came up that moment routed the
+#         agent's TCP connection into tailscale0, where it stayed, so
+#         `protonvpn connect` never reached CONNECTED. This rule is only ever
+#         added if missing, never cycled.
+#
+# The config file is optional: without it the per-network prefix rules are
+# simply not added.
 
 CONF=/etc/NetworkManager/tailscale-bypass.conf
 PRIO=5200
 
-[[ -r "$CONF" ]] || exit 0
-# shellcheck source=/dev/null
-source "$CONF"
+# Proton's WireGuard routing table is numbered after its fwmark (0xea13b2c);
+# it stays the same across reconnects. While Proton is down the table is empty
+# and lookups fall through to the next rule, so the rule is harmless then.
+PROTON_PRIO=5201
+PROTON_NET=10.2.0.0/16
+PROTON_TABLE=245447468
 
-# Priority 5200 belongs to this script; clearing all of it also drops rules for
-# prefixes since removed from the config.
+BYPASS_CONNECTIONS=()
+BYPASS_PREFIXES=()
+if [[ -r "$CONF" ]]; then
+    # shellcheck source=/dev/null
+    source "$CONF"
+fi
+
+# Clearing all of 5200 also drops rules for prefixes since removed from the
+# config and for subnets no longer connected.
 while ip rule del priority "$PRIO" 2>/dev/null; do :; done
 
 while read -r subnet; do
@@ -31,3 +53,14 @@ for conn in "${BYPASS_CONNECTIONS[@]}"; do
         break
     fi
 done
+
+if command -v protonvpn >/dev/null; then
+    # Replace 5201 only when it isn't exactly the rule wanted (first run, or the
+    # constants above changed), so a working rule is never removed.
+    if ! ip rule show priority "$PROTON_PRIO" | grep -qF "to $PROTON_NET lookup $PROTON_TABLE"; then
+        while ip rule del priority "$PROTON_PRIO" 2>/dev/null; do :; done
+        ip rule add to "$PROTON_NET" lookup "$PROTON_TABLE" priority "$PROTON_PRIO"
+    fi
+else
+    while ip rule del priority "$PROTON_PRIO" 2>/dev/null; do :; done
+fi

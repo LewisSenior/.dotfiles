@@ -164,17 +164,27 @@ cd "$DOTFILES"
 stow --restow --target="$HOME" "${PACKAGES[@]}"
 
 # NetworkManager dispatcher scripts must be root-owned real files, so they're
-# copied rather than stowed. The bypass config holds real network names and
-# prefixes (local-only), so skip until it has been filled in from the example.
+# copied rather than stowed. The script goes in wherever NetworkManager runs:
+# its LAN and Proton VPN rules need no config. The bypass config holds real
+# network names and prefixes (local-only), so it is copied only once it has
+# been filled in from the example; until then the script runs without it.
 NM_SRC="$DOTFILES/.host/networkmanager"
 NM_ETC=/etc/NetworkManager
-if command -v nmcli >/dev/null && [[ -f "$NM_SRC/tailscale-bypass.conf" ]] \
-	&& ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_SRC/tailscale-bypass.conf.example"; then
-	if ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_ETC/tailscale-bypass.conf" \
-		|| ! cmp -s "$NM_SRC/50-tailscale-bypass" "$NM_ETC/dispatcher.d/50-tailscale-bypass"; then
+if command -v nmcli >/dev/null; then
+	nm_changed=0
+	if [[ -f "$NM_SRC/tailscale-bypass.conf" ]] \
+		&& ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_SRC/tailscale-bypass.conf.example" \
+		&& ! cmp -s "$NM_SRC/tailscale-bypass.conf" "$NM_ETC/tailscale-bypass.conf"; then
 		sudo install -m 644 -o root -g root "$NM_SRC/tailscale-bypass.conf" "$NM_ETC/tailscale-bypass.conf"
+		nm_changed=1
+	fi
+	if ! cmp -s "$NM_SRC/50-tailscale-bypass" "$NM_ETC/dispatcher.d/50-tailscale-bypass"; then
 		sudo install -m 755 -o root -g root "$NM_SRC/50-tailscale-bypass" "$NM_ETC/dispatcher.d/50-tailscale-bypass"
+		nm_changed=1
+	fi
+	if ((nm_changed)); then
 		sudo systemctl enable --now NetworkManager-dispatcher.service
+		# Apply now rather than at the next NetworkManager event
 		sudo "$NM_ETC/dispatcher.d/50-tailscale-bypass"
 		echo "installed tailscale-bypass dispatcher script"
 	fi
