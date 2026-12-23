@@ -55,17 +55,24 @@ _get() {
   jq -e --arg n "$1" '.[] | select(.name == $n)' "$CONFIG_FILE"
 }
 
-_tmux_env_set() {
-  [ -n "${TMUX:-}" ] || return 0
+# Tag the pane with the connection for the multiplexer's status bar.
+_mux_env_set() {
   local label="$1" env_type="$2"
-  tmux set-option -p @env_host "$label"
-  tmux set-option -p @env_type "$env_type"
+  if [ -n "${HERDR_ENV:-}" ]; then
+    herdr-env set "$label" "$env_type"
+  elif [ -n "${TMUX:-}" ]; then
+    tmux set-option -p @env_host "$label"
+    tmux set-option -p @env_type "$env_type"
+  fi
 }
 
-_tmux_env_clear() {
-  [ -n "${TMUX:-}" ] || return 0
-  tmux set-option -pu @env_type
-  tmux set-option -pu @env_host
+_mux_env_clear() {
+  if [ -n "${HERDR_ENV:-}" ]; then
+    herdr-env clear
+  elif [ -n "${TMUX:-}" ]; then
+    tmux set-option -pu @env_type
+    tmux set-option -pu @env_host
+  fi
 }
 
 _cache_key() {
@@ -190,14 +197,14 @@ _connect() {
   [ -n "$pass" ] && export PGPASSWORD="$pass"
 
   _cleanup() {
-    _tmux_env_clear
+    _mux_env_clear
     unset PGPASSWORD 2>/dev/null
     trap - EXIT INT TERM HUP
   }
   trap _cleanup EXIT INT TERM HUP
 
   echo "Connecting to $name ($user@$host:$port/$db) [$env_type]..." >&2
-  _tmux_env_set "$label" "$env_type"
+  _mux_env_set "$label" "$env_type"
   command psql "${args[@]}" "$@"
   _cleanup
 }

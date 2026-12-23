@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# tmux break-pane -d: move the focused pane to a new tab, staying where you are.
+pane=$(herdr pane current | jq -r '.result.pane.pane_id') || exit 1
+herdr pane move "$pane" --new-tab --no-focus >/dev/null

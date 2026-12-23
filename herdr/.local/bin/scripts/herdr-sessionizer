@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# herdr port of tmux-sessionizer. With no argument, pick an open tab (green,
+# "workspace/tab") or a project directory; with one, open that directory.
+# A directory becomes a workspace named after it, or focuses the one that
+# already is. Works inside herdr (the f/t/H keys, nvim's <C-f>) and outside it,
+# where it attaches afterwards.
+
+workspaces() { herdr workspace list 2>/dev/null; }
+
+if [[ $# -eq 1 ]]; then
+    hidden="$1"
+else
+    active=""
+    if ws_json=$(workspaces); then
+        # workspace_id -> label, then one line per tab across every workspace.
+        active=$(jq -r --argjson ws "$ws_json" '
+            ($ws.result.workspaces | map({(.workspace_id): .label}) | add // {}) as $names
+            | .result.tabs[]
+            | "\u001b[32m\\ \($names[.workspace_id])/\(.label)\u001b[0m tab:\(.tab_id)"' \
+            < <(herdr tab list 2>/dev/null))
+    fi
+    dirs=$(find -L ~/PineMedia ~/cyberscape ~/.dotfiles ~/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
+        | while read -r d; do echo "${d/#$HOME/\~} $d"; done)
+
+    selected=$(printf '%s\n%s' "$active" "$dirs" | sed '/^$/d' \
+        | fzf --prompt="» " --with-nth=1..-2 --delimiter=' ' --ansi) || exit 0
+    hidden=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$selected" | awk '{print $NF}')
+fi
+
+[[ -z $hidden ]] && exit 0
+
+if [[ $hidden == tab:* ]]; then
+    herdr tab focus "${hidden#tab:}" >/dev/null
+    [[ -z $HERDR_ENV ]] && exec herdr
+    exit 0
+fi
+
+dir="${hidden/#\~/$HOME}"
+name=$(basename "$dir" | tr . _)
+
+if ! ws_json=$(workspaces); then
+    # No server yet: start one here, so its first workspace opens in $dir.
+    cd "$dir" && exec herdr
+fi
+
+ws=$(jq -r --arg n "$name" '.result.workspaces[] | select(.label == $n) | .workspace_id' <<<"$ws_json" | head -n1)
+if [[ -n $ws ]]; then
+    herdr workspace focus "$ws" >/dev/null
+else
+    herdr workspace create --cwd "$dir" --label "$name" --focus >/dev/null
+fi
+[[ -z $HERDR_ENV ]] && exec herdr
+exit 0

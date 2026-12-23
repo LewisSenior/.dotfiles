@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# herdr port of the tmux-env-* scripts: tag a pane with the host it is talking
+# to and whether that host is PRODUCTION or TESTING. tmux kept these as pane
+# options (@env_host/@env_type); herdr keeps them as pane metadata tokens.
+# Hosts marked TESTING are shared with tmux in ~/.config/tmux-env-hosts.
+#
+#   herdr-env set <host> [TYPE]  calling pane; TYPE defaults from the hosts file
+#   herdr-env clear              calling pane
+#   herdr-env toggle             focused pane (prefix E), flips and records host
+#   herdr-env status             focused pane, for the tab bar (tab_bar_right)
+#   herdr-env psql-update        calling pane, from ~/.psqlrc's prompt
+SOURCE=dotfiles-env
+HOSTS_FILE="$HOME/.config/tmux-env-hosts"
+
+calling_pane() { [[ -n $HERDR_PANE_ID ]] && echo "$HERDR_PANE_ID"; }
+focused_pane() { herdr pane current 2>/dev/null | jq -r '.result.pane.pane_id // empty'; }
+token() { herdr pane get "$1" 2>/dev/null | jq -r --arg k "$2" '.result.pane.tokens[$k] // empty'; }
+
+set_env() {
+    herdr pane report-metadata "$1" --source "$SOURCE" \
+        --token "env_host=$2" --token "env_type=$3" >/dev/null
+}
+
+case "$1" in
+set)
+    pane=$(calling_pane) || exit 0
+    host="$2" type="$3"
+    if [[ -z $type ]]; then
+        if [[ -f $HOSTS_FILE ]] && grep -qxF "$host" "$HOSTS_FILE"; then
+            type=TESTING
+        else
+            type=PRODUCTION
+        fi
+    fi
+    set_env "$pane" "$host" "$type"
+    ;;
+clear)
+    pane=$(calling_pane) || exit 0
+    herdr pane report-metadata "$pane" --source "$SOURCE" \
+        --clear-token env_host --clear-token env_type >/dev/null
+    ;;
+toggle)
+    pane=$(focused_pane)
+    [[ -n $pane ]] || exit 0
+    host=$(token "$pane" env_host)
+    mkdir -p "$(dirname "$HOSTS_FILE")" && touch "$HOSTS_FILE"
+    if [[ $(token "$pane" env_type) == TESTING ]]; then
+        set_env "$pane" "$host" PRODUCTION
+        [[ -n $host ]] && sed -i "/^$(printf '%s' "$host" | sed 's/[]\/$*.^[]/\\&/g')\$/d" "$HOSTS_FILE"
+    else
+        set_env "$pane" "$host" TESTING
+        [[ -n $host ]] && ! grep -qxF "$host" "$HOSTS_FILE" && echo "$host" >>"$HOSTS_FILE"
+    fi
+    ;;
+status)
+    pane=$(focused_pane)
+    [[ -n $pane ]] || exit 0
+    tokens=$(herdr pane get "$pane" 2>/dev/null | jq -c '.result.pane.tokens // {}')
+    type=$(jq -r '.env_type // empty' <<<"$tokens")
+    host=$(jq -r '.env_host // empty' <<<"$tokens")
+    case "$type" in
+    TESTING) printf '● %s · TESTING' "$host" ;;
+    PRODUCTION) printf '▲ %s · PRODUCTION' "$host" ;;
+    esac
+    ;;
+psql-update)
+    # Skip if a host is already set (e.g. by pgc or the psql wrapper).
+    pane=$(calling_pane) || exit 0
+    [[ -n $(token "$pane" env_host) ]] && exit 0
+    host="${PGHOST:-localhost}" db="${PGDATABASE:-}"
+    label="${host%%.*}"
+    [[ -n $db ]] && label="${label}/${db}"
+    herdr pane report-metadata "$pane" --source "$SOURCE" --token "env_host=$label" >/dev/null
+    ;;
+*)
+    grep '^#   herdr-env' "$0" | sed 's/^#   /usage: /' >&2
+    exit 2
+    ;;
+esac

@@ -16,10 +16,11 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── pre-req.sh             # Debian host setup: podman, seatd, greetd/tuigreet
 ├── install.sh             # Deploys all configs using stow
 ├── alacritty/             # Terminal emulator config (yml = live on 0.11, toml = post-0.13)
-├── bash/                  # Omarchy bash: sources Omarchy's rc, adds tmux auto-attach + hooks
+├── bash/                  # Omarchy bash: sources Omarchy's rc, adds herdr/tmux auto-attach + hooks
 ├── claude/                # Claude Code settings.json + statusline.sh
 ├── environment.d/         # systemd user-session environment
 ├── git/                   # Git identity, signing, credential helper
+├── herdr/                 # herdr multiplexer (default on Omarchy): tmux keybinds + herdr-* scripts
 ├── hypr/                  # Hyprland overrides layered on Omarchy's defaults
 ├── kanshi/                # Display manager config
 ├── mcphub/                # MCP server configs (JSON)
@@ -33,7 +34,7 @@ This is a dotfiles repository managed by GNU Stow. It contains configuration fil
 ├── starship/              # Prompt config
 ├── sway/                  # Wayland compositor config
 ├── systemd/               # systemd user units (kanshi)
-├── tmux/                  # Terminal multiplexer config
+├── tmux/                  # Terminal multiplexer config (fallback: DOTFILES_MUX=tmux)
 ├── tmux-omarchy/          # Omarchy overlay for tmux (bash shell; replaces Omarchy's tmux.conf)
 ├── waybar/                # Status bar config
 ├── wireplumber/           # Audio pipeline config
@@ -274,7 +275,7 @@ pgc rm <name>
 - `pgc <name>` with no `-- -c` args opens an **interactive** psql session — do not use this from agents
 - Always use `pgc <name> -- -c 'SQL'` for non-interactive queries
 - Use `--json` flag on `ls` and `show` for machine-readable output
-- The `--env` field (`production` or `testing`) controls the tmux status bar colour indicator
+- The `--env` field (`production` or `testing`) controls the tmux status bar colour indicator (herdr: the tab-bar tag from `herdr-env`)
 
 ## File Paths
 

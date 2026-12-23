@@ -27,15 +27,32 @@ if [[ "$(ps -o comm= -p $PPID 2>/dev/null)" == "alacritty" ]]; then
   fi
 fi
 
-# Always re-enter tmux if not already in it
-if [[ -z "$TMUX" ]] && [[ $- == *i* ]]; then
-  while true; do
-    if tmux list-sessions &>/dev/null; then
-      tmux attach-session
-    else
-      tmux-sessionizer ~/tmp
-    fi
-  done
+# Terminal multiplexer every interactive shell lands in: herdr by default
+# where it is installed (Omarchy's package), tmux otherwise. Set
+# DOTFILES_MUX=tmux to switch back; both configs stay in the repo.
+: "${DOTFILES_MUX:=herdr}"
+
+# Always re-enter the multiplexer if not already in one
+if [[ -z "$TMUX" && -z "$HERDR_ENV" ]] && [[ $- == *i* ]]; then
+  if [[ "$DOTFILES_MUX" == herdr ]] && (( $+commands[herdr] )); then
+    # Detaching reattaches, as with tmux; an exit within a second means herdr
+    # can't run, so stop rather than spin.
+    mkdir -p ~/tmp
+    while true; do
+      local_start=$SECONDS
+      (cd ~/tmp && herdr) || break
+      (( SECONDS - local_start < 1 )) && break
+    done
+    unset local_start
+  else
+    while true; do
+      if tmux list-sessions &>/dev/null; then
+        tmux attach-session
+      else
+        tmux-sessionizer ~/tmp
+      fi
+    done
+  fi
 fi
 
 alias pbcopy='wl-copy'

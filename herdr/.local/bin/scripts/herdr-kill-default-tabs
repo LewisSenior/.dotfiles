@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# herdr port of tmux-kill-default-windows: close the tabs in the focused
+# workspace that were never used (still "~adj-noun", see herdr-tab-name) or
+# that hold a backgrounded mtr/ping (see herdr-popup-persist).
+ws=$(herdr pane current | jq -r '.result.pane.workspace_id') || exit 1
+herdr tab list --workspace "$ws" \
+    | jq -r '.result.tabs[] | select(.label | test("^(~|mtr:|ping:)")) | .tab_id' \
+    | while read -r tab; do herdr tab close "$tab" >/dev/null; done

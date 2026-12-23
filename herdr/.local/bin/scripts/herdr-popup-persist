@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# herdr port of tmux-popup-persist (prefix m / p). Asks for a target, as tmux's
+# command-prompt did, and runs the command in this popup. When the popup closes
+# the command carries on in a background tab named "cmd:target", which
+# herdr-kill-default-tabs (prefix x) cleans up.
+cmd="$1"
+read -r -e -p "$cmd: " args || exit 0
+[[ -z $args ]] && exit 0
+
+cleanup() {
+    local ws root
+    ws=$(herdr pane current | jq -r '.result.pane.workspace_id')
+    # HERDR_TAB_LOCK keeps the shell's command-name hook off this tab's label.
+    root=$(herdr tab create --workspace "$ws" --label "$cmd:$args" --env HERDR_TAB_LOCK=1 --no-focus \
+        | jq -r '.result.root_pane.pane_id')
+    [[ -n $root && $root != null ]] && herdr pane run "$root" "$cmd $args" >/dev/null
+}
+trap cleanup EXIT
+
+# shellcheck disable=SC2086 # args is the user's word list, as in the tmux version
+$cmd $args

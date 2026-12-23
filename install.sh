@@ -21,7 +21,7 @@ fi
 # list (checked below), so a new package can't silently land on the wrong desktop.
 COMMON_PACKAGES=(claude git mcphub nvim onedrive opencode pgsql pi pipewire ranger ssh starship tmux wireplumber xwork)
 SWAY_PACKAGES=(alacritty environment.d kanshi profile scripts sway systemd waybar zsh)
-OMARCHY_PACKAGES=(bash hypr omarchy remote-apps tmux-omarchy)
+OMARCHY_PACKAGES=(bash herdr hypr omarchy remote-apps tmux-omarchy)
 # The server profile reuses packages from the lists above rather than owning
 # any: the terminal tools plus zsh (tmux's default-shell). ssh is left out
 # because its config pins IdentityAgent to the local 1Password socket, which
@@ -39,8 +39,10 @@ fi
 case "$PROFILE" in
 omarchy)
 	PACKAGES=("${COMMON_PACKAGES[@]}" "${OMARCHY_PACKAGES[@]}")
-	# Omarchy provides the desktop and yay; only stow itself is missing.
+	# Omarchy provides the desktop and yay; only stow itself is missing. herdr
+	# (the default multiplexer, see bash/.bashrc) comes from Omarchy's repo.
 	command -v stow >/dev/null || sudo pacman -S --needed stow
+	command -v herdr >/dev/null || sudo pacman -S --needed herdr
 	;;
 sway)
 	PACKAGES=("${COMMON_PACKAGES[@]}" "${SWAY_PACKAGES[@]}")
@@ -137,7 +139,8 @@ while IFS= read -r example; do
 done < <(find "$DOTFILES" -name '*.example' -not -path "$DOTFILES/.git/*")
 
 # Omarchy writes its own defaults for some files we replace (~/.bashrc,
-# ~/.config/hypr/bindings.lua, ~/.config/tmux/tmux.conf), and a server comes
+# ~/.config/hypr/bindings.lua, ~/.config/tmux/tmux.conf,
+# ~/.config/herdr/config.toml), and a server comes
 # with distro defaults. Stow refuses to overwrite real files, so move them
 # aside first.
 if [[ "$PROFILE" == omarchy || "$PROFILE" == server ]]; then

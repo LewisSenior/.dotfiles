@@ -77,8 +77,9 @@ hl.unbind("SUPER + SHIFT + N")
 o.bind("SUPER + SHIFT + N", "Open notification history", "omarchy-shell notifications showHistory")
 
 -- Remote dev VPS (replaces the browser binding). Runs ssh directly so no
--- local bash starts, which keeps the .bashrc tmux auto-attach out of it;
--- tmux runs on the VPS instead.
+-- local bash starts, which keeps the .bashrc herdr/tmux auto-attach out of it;
+-- tmux runs on the VPS instead. It stays tmux: herdr is packaged for Omarchy
+-- only and the VPS (server profile) doesn't have it.
 hl.unbind("SUPER + SHIFT + RETURN")
 o.bind("SUPER + SHIFT + RETURN", "Terminal on lewis-dev", "omarchy-launch-terminal ssh -t lewis-dev tmux new-session -A -s main")
 

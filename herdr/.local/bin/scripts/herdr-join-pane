@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# herdr port of tmux-join-pane: pick another tab in this workspace and pull
+# its pane in beside the focused one. -v stacks it below (default), -h puts it
+# to the right, as tmux join-pane -v/-h did.
+split=down
+[[ ${1:--v} == -h ]] && split=right
+
+cur=$(herdr pane current | jq -c '.result.pane') || exit 1
+cur_pane=$(jq -r .pane_id <<<"$cur")
+cur_tab=$(jq -r .tab_id <<<"$cur")
+ws=$(jq -r .workspace_id <<<"$cur")
+
+selected=$(herdr tab list --workspace "$ws" \
+    | jq -r --arg cur "$cur_tab" '.result.tabs[] | select(.tab_id != $cur)
+        | "\u001b[33m\(.number)\u001b[0m \(.label)\t\(.tab_id)"' \
+    | fzf --prompt="join: " --ansi --delimiter=$'\t' --with-nth=1) || exit 0
+src_tab=${selected##*$'\t'}
+
+src_pane=$(herdr pane list --workspace "$ws" \
+    | jq -r --arg t "$src_tab" '[.result.panes[] | select(.tab_id == $t)][0].pane_id')
+[[ -z $src_pane || $src_pane == null ]] && exit 1
+
+herdr pane move "$src_pane" --tab "$cur_tab" --split "$split" --target-pane "$cur_pane" --focus >/dev/null

@@ -10,23 +10,44 @@ source "$OMARCHY_PATH/default/bash/rc"
 
 # Add your own exports, aliases, and functions here.
 
-# tmux helper scripts (~/.dotfiles/tmux) live here; the tmux server inherits
-# this PATH, so the status-line #(...) commands can find them too.
+# Terminal multiplexer every interactive terminal lands in: herdr (Omarchy's
+# package) by default, tmux as the fallback. Set DOTFILES_MUX=tmux to switch
+# back; both configs stay in the repo. Falls back to tmux if herdr is missing.
+: "${DOTFILES_MUX:=herdr}"
+
+# tmux/herdr helper scripts (~/.dotfiles/tmux, ~/.dotfiles/herdr) live here;
+# the multiplexer's server inherits this PATH, so status-line commands find
+# them too.
 export PATH="$HOME/.local/bin/scripts:$PATH"
 
-if [[ -n "$TMUX" ]]; then
-    # Name the tmux window after the command being run. PS0 is expanded after a
-    # command is read and before it runs; append so starship's PS0 still works.
-    _tmux_window_name() {
+# Hooks for whichever multiplexer this shell is running inside.
+if [[ -n "$TMUX" || -n "$HERDR_ENV" ]]; then
+    # Name the window (tmux) or tab (herdr) after the command being run. PS0 is
+    # expanded after a command is read and before it runs; append so starship's
+    # PS0 still works. herdr's rename is a socket call, so it runs in the
+    # background rather than holding up the command.
+    _mux_window_name() {
         local _ cmd
         read -r _ cmd <<<"$(HISTTIMEFORMAT= history 1)"
-        [[ -n "$cmd" ]] && printf '\033k%s\033\\' "${cmd%% *}"
+        [[ -n "$cmd" ]] || return
+        if [[ -n "$TMUX" ]]; then
+            printf '\033k%s\033\\' "${cmd%% *}"
+        else
+            ( herdr-tab-name "${cmd%% *}" >/dev/null 2>&1 & )
+        fi
     }
-    PS0+='$(_tmux_window_name)'
+    PS0+='$(_mux_window_name)'
 
-    # tmux environment designation for remote connections
-    _tmux_env_set() {
+    # A new herdr tab gets tmux-window-name's "~adj-noun" until a command runs.
+    [[ -n "$HERDR_ENV" ]] && ( herdr-tab-name --default >/dev/null 2>&1 & )
+
+    # Environment designation (PRODUCTION/TESTING) for remote connections
+    _mux_env_set() {
         local host="$1"
+        if [[ -n "$HERDR_ENV" ]]; then
+            herdr-env set "$host"
+            return
+        fi
         local hosts_file="$HOME/.config/tmux-env-hosts"
         tmux set-option -p @env_host "$host"
         if [[ -f "$hosts_file" ]] && grep -qxF "$host" "$hosts_file"; then
@@ -36,7 +57,11 @@ if [[ -n "$TMUX" ]]; then
         fi
     }
 
-    _tmux_env_clear() {
+    _mux_env_clear() {
+        if [[ -n "$HERDR_ENV" ]]; then
+            herdr-env clear
+            return
+        fi
         tmux set-option -pu @env_type
         tmux set-option -pu @env_host
     }
@@ -51,9 +76,9 @@ if [[ -n "$TMUX" ]]; then
                 *) host="$arg"; break ;;
             esac
         done
-        _tmux_env_set "${host%%.*}"
+        _mux_env_set "${host%%.*}"
         command ssh "$@"
-        _tmux_env_clear
+        _mux_env_clear
     }
 
     psql() {
@@ -73,21 +98,34 @@ if [[ -n "$TMUX" ]]; then
         done
         local label="${host%%.*}"
         [[ -n "$db" ]] && label="${label}/${db}"
-        _tmux_env_set "$label"
+        _mux_env_set "$label"
         command psql "$@"
-        _tmux_env_clear
+        _mux_env_clear
     }
 fi
 
-# Always re-enter tmux if not already in it. Breaks out only if tmux itself
+# Always re-enter the multiplexer if not already in one. Breaks out only if it
 # fails, so a broken config drops you to a plain shell instead of looping.
-if [[ -z "$TMUX" && "$TERM" != "dumb" ]] && command -v tmux &>/dev/null; then
+if [[ -z "$TMUX" && -z "$HERDR_ENV" && "$TERM" != "dumb" ]]; then
     mkdir -p ~/tmp
-    while true; do
-        if tmux list-sessions &>/dev/null; then
-            tmux attach-session || break
-        else
-            tmux-sessionizer ~/tmp || break
-        fi
-    done
+    if [[ "$DOTFILES_MUX" == herdr ]] && command -v herdr &>/dev/null; then
+        # herdr attaches to its one persistent server, starting it if needed;
+        # a fresh server opens its first workspace in ~/tmp, as
+        # `tmux-sessionizer ~/tmp` did. Detaching reattaches, as with tmux; an
+        # exit within a second means herdr can't run, so stop.
+        while true; do
+            start=$SECONDS
+            (cd ~/tmp && herdr) || break
+            (( SECONDS - start < 1 )) && break
+        done
+        unset start
+    elif command -v tmux &>/dev/null; then
+        while true; do
+            if tmux list-sessions &>/dev/null; then
+                tmux attach-session || break
+            else
+                tmux-sessionizer ~/tmp || break
+            fi
+        done
+    fi
 fi

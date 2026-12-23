@@ -1,0 +1,194 @@
+# herdr, set up to drive like ~/.tmux.conf (tmux/.tmux.conf in this repo).
+#
+# tmux session -> herdr workspace, tmux window -> herdr tab, tmux pane -> pane.
+# Every binding below is the tmux key for the same job: the user's own binds
+# first, then tmux defaults they never overrode. herdr defaults that would
+# collide with one of those are moved to a free key (noted where it happens).
+#
+# tmux stays in the repo as the fallback: DOTFILES_MUX=tmux in ~/.bashrc
+# (Omarchy) or ~/.zshrc (sway/server) attaches tmux again instead.
+#
+# Check edits with `herdr config check`; prefix+r reloads a running server.
+
+# Notifications and sounds are a deliberate choice, not a first-run prompt.
+onboarding = false
+
+[theme]
+# tmux ran on the terminal's palette with its own blue (status-style below).
+name = "terminal"
+
+[ui]
+# set -g status-style 'bg=#333333 fg=#5eacd3'
+accent = "#5eacd3"
+
+# tmux-style internal splitters: no gaps, no outer frame, no scrollbars.
+pane_gaps = false
+pane_outer_borders = false
+pane_scrollbars = false
+
+# kill-window (prefix d) never asked, and new windows were named for you.
+confirm_close = false
+prompt_new_tab_name = false
+
+# set -g mouse on
+mouse_capture = true
+
+# status-right was #(tmux-env-status): the focused pane's PRODUCTION/TESTING
+# tag (see herdr-env). herdr can't colour a command entry, so it's plain text.
+# Over SSH tmux also tagged the bar with the host; herdr always shows it.
+tab_bar_right = [
+  { type = "command", command = "~/.local/bin/scripts/herdr-env status", interval_seconds = 1, timeout_seconds = 2 },
+  { type = "zoom" },
+  { type = "hostname" },
+]
+
+[update]
+# pacman (Omarchy repo) owns /usr/bin/herdr; `herdr update` can't replace it.
+version_check = false
+
+[keys]
+# unbind C-b / set-option -g prefix C-a
+prefix = "ctrl+a"
+
+# --- the user's own tmux binds -------------------------------------------
+
+# bind v copy-mode (and tmux's default [)
+copy_mode = ["prefix+v", "prefix+["]
+# bind P new-window "tmux capture-pane ... | nvim -"
+edit_scrollback = "prefix+shift+p"
+# bind r source-file ~/.tmux.conf
+reload_config = "prefix+r"
+
+# bind -r n new-window (and tmux's default c)
+new_tab = ["prefix+n", "prefix+c"]
+# bind | split-window -h   (side by side)
+split_vertical = "prefix+|"
+# bind - split-window -v   (stacked)
+split_horizontal = "prefix+minus"
+
+# bind -r h/l previous-window/next-window
+previous_tab = "prefix+h"
+next_tab = "prefix+l"
+# bind -r j/k switch-client -p/-n
+previous_workspace = "prefix+j"
+next_workspace = "prefix+k"
+
+# bind-key d kill-window (and tmux's default &)
+close_tab = ["prefix+d", "prefix+&"]
+# unbind x: the user's x closes the throwaway tabs instead (command below), so
+# panes close with ctrl+d / exit, as they did under tmux.
+close_pane = ""
+
+# bind-key S/D swap-pane -U/-D
+swap_pane_up = "prefix+shift+s"
+swap_pane_down = "prefix+shift+d"
+
+# --- tmux defaults the user kept -----------------------------------------
+
+# , rename-window / $ rename-session
+rename_tab = "prefix+comma"
+rename_workspace = "prefix+$"
+# s choose-tree (w is unbound in ~/.tmux.conf, so it stays unbound here)
+workspace_picker = "prefix+s"
+# 1..9 select-window (base-index 1)
+switch_tab = "prefix+1..9"
+# arrows select-pane, o next pane, ; last pane, z zoom
+focus_pane_left = "prefix+left"
+focus_pane_down = "prefix+down"
+focus_pane_up = "prefix+up"
+focus_pane_right = "prefix+right"
+cycle_pane_next = ["prefix+o", "prefix+tab"]
+cycle_pane_previous = "prefix+shift+tab"
+last_pane = "prefix+semicolon"
+zoom = "prefix+z"
+# C-arrows resize-pane
+resize_pane_left = "prefix+ctrl+left"
+resize_pane_down = "prefix+ctrl+down"
+resize_pane_up = "prefix+ctrl+up"
+resize_pane_right = "prefix+ctrl+right"
+# ? list-keys
+help = "prefix+?"
+
+# --- herdr-only actions, moved off keys tmux uses ------------------------
+
+# herdr default prefix+q; tmux's detach key (d) is kill-window here.
+detach = "prefix+q"
+# herdr defaults prefix+o / prefix+s / prefix+r / prefix+shift+x / prefix+shift+w
+# are taken above.
+open_notification_target = "prefix+shift+o"
+settings = "prefix+shift+w"
+resize_mode = "prefix+shift+r"
+close_workspace = "prefix+shift+x"
+# herdr default prefix+shift+p is edit_scrollback (tmux P) above.
+rename_pane = "prefix+period"
+# herdr defaults, on keys tmux leaves free: new_workspace prefix+shift+n,
+# new_worktree prefix+shift+g, goto prefix+g, toggle_sidebar prefix+b.
+
+# --- the user's tmux binds that ran scripts --------------------------------
+# "shell" runs detached; "popup" is display-popup -E.
+
+# bind-key x run-shell 'tmux-kill-default-windows'
+[[keys.command]]
+key = "prefix+x"
+type = "shell"
+command = "~/.local/bin/scripts/herdr-kill-default-tabs"
+
+# bind-key f/t/H display-popup -E "tmux-sessionizer [dir]"
+[[keys.command]]
+key = "prefix+f"
+type = "popup"
+command = "~/.local/bin/scripts/herdr-sessionizer"
+width = "80%"
+height = "80%"
+
+[[keys.command]]
+key = "prefix+t"
+type = "shell"
+command = "~/.local/bin/scripts/herdr-sessionizer ~/tmp"
+
+[[keys.command]]
+key = "prefix+shift+h"
+type = "shell"
+command = "~/.local/bin/scripts/herdr-sessionizer ~/"
+
+# bind-key J/V display-popup -E "tmux-join-pane -v/-h"
+[[keys.command]]
+key = "prefix+shift+j"
+type = "popup"
+command = "~/.local/bin/scripts/herdr-join-pane -v"
+width = "60%"
+height = "50%"
+
+[[keys.command]]
+key = "prefix+shift+v"
+type = "popup"
+command = "~/.local/bin/scripts/herdr-join-pane -h"
+width = "60%"
+height = "50%"
+
+# bind-key B break-pane -d
+[[keys.command]]
+key = "prefix+shift+b"
+type = "shell"
+command = "~/.local/bin/scripts/herdr-break-pane"
+
+# bind-key E run-shell 'tmux-env-toggle'
+[[keys.command]]
+key = "prefix+shift+e"
+type = "shell"
+command = "~/.local/bin/scripts/herdr-env toggle"
+
+# bind-key m/p command-prompt ... 'tmux-popup-persist mtr/ping %%'
+[[keys.command]]
+key = "prefix+m"
+type = "popup"
+command = "~/.local/bin/scripts/herdr-popup-persist mtr"
+width = "80%"
+height = "80%"
+
+[[keys.command]]
+key = "prefix+p"
+type = "popup"
+command = "~/.local/bin/scripts/herdr-popup-persist ping"
+width = "80%"
+height = "80%"

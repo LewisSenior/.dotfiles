@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Name the calling pane's tab, as tmux's allow-rename did with the \033k
+# escape the shell hooks print: `herdr-tab-name <command>` after each command.
+# `herdr-tab-name --default` gives a fresh tab tmux-window-name's "~adj-noun",
+# which marks it as unused for herdr-kill-default-tabs.
+[[ -n $HERDR_PANE_ID && -z $HERDR_TAB_LOCK ]] || exit 0
+
+# HERDR_PANE_ID keeps resolving for this process even after a pane move.
+tab=$(herdr pane get "$HERDR_PANE_ID" 2>/dev/null | jq -r '.result.pane.tab_id') || exit 0
+[[ -n $tab && $tab != null ]] || exit 0
+
+if [[ $1 == --default ]]; then
+    # Only a brand-new tab: one pane, still carrying the label herdr generated.
+    # The TUI's new-tab key labels it with a placeholder number and then, a
+    # moment later, the directory's name, and that second label overwrites a
+    # rename that lands first. So wait (we run in the background) until the
+    # directory name is there; a tab the CLI made keeps its number for good.
+    for _ in $(seq 15); do
+        label=$(herdr tab get "$tab" | jq -r 'if .result.tab.pane_count == 1 then .result.tab.label else "" end')
+        [[ -n $label ]] || exit 0                 # split since: not a new tab
+        [[ $label == "${PWD##*/}" ]] && break     # herdr's final label
+        [[ $label =~ ^[0-9]+$ ]] || exit 0        # named by hand
+        sleep 0.2
+    done
+    adjectives=(swift bold calm dark keen wild free warm cool sharp bright quick slow deep fast)
+    nouns=(fox owl wolf bear hawk lynx crow seal pike dart flame ridge creek stone forge)
+    name="~${adjectives[RANDOM % ${#adjectives[@]}]}-${nouns[RANDOM % ${#nouns[@]}]}"
+else
+    name="$1"
+fi
+[[ -n $name ]] && herdr tab rename "$tab" "$name" >/dev/null

@@ -2,10 +2,10 @@
 
 # Local 1Password agent on the desktops. Over SSH (server profile) use the
 # forwarded agent: a fresh login keeps the socket sshd hands over, which
-# ~/.ssh/rc (run through this shell) links to ~/.ssh/agent.sock; tmux panes
-# outlive their login, so they use that stable link instead.
+# ~/.ssh/rc (run through this shell) links to ~/.ssh/agent.sock; tmux/herdr
+# panes outlive their login, so they use that stable link instead.
 if [[ -n "$SSH_CONNECTION" ]]; then
-  if [[ -z "$TMUX" && -S "$SSH_AUTH_SOCK" ]]; then
+  if [[ -z "$TMUX" && -z "$HERDR_ENV" && -S "$SSH_AUTH_SOCK" ]]; then
     :
   elif [[ -S ~/.ssh/agent.sock ]]; then
     export SSH_AUTH_SOCK=~/.ssh/agent.sock

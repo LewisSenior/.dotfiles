@@ -1,15 +1,24 @@
 # xwork environment
 [[ -f "$HOME/.config/xwork/env.sh" ]] && source "$HOME/.config/xwork/env.sh"
 
-# Set tmux window name to the command being run
+# Name the window (tmux) or tab (herdr) after the command being run. herdr's
+# rename is a socket call, so it runs in the background (&! also disowns it).
 if [[ -n "$TMUX" ]]; then
     preexec() { printf '\033k%s\033\\' "${1%% *}"; }
+elif [[ -n "$HERDR_ENV" ]]; then
+    preexec() { herdr-tab-name "${1%% *}" &>/dev/null &! }
+    # A new tab gets tmux-window-name's "~adj-noun" until a command runs.
+    herdr-tab-name --default &>/dev/null &!
 fi
 
-# tmux environment designation for remote connections
-if [[ -n "$TMUX" ]]; then
-    _tmux_env_set() {
+# Environment designation (PRODUCTION/TESTING) for remote connections
+if [[ -n "$TMUX" || -n "$HERDR_ENV" ]]; then
+    _mux_env_set() {
         local host="$1"
+        if [[ -n "$HERDR_ENV" ]]; then
+            herdr-env set "$host"
+            return
+        fi
         local hosts_file="$HOME/.config/tmux-env-hosts"
         tmux set-option -p @env_host "$host"
         if [ -f "$hosts_file" ] && grep -qxF "$host" "$hosts_file"; then
@@ -19,7 +28,11 @@ if [[ -n "$TMUX" ]]; then
         fi
     }
 
-    _tmux_env_clear() {
+    _mux_env_clear() {
+        if [[ -n "$HERDR_ENV" ]]; then
+            herdr-env clear
+            return
+        fi
         tmux set-option -pu @env_type
         tmux set-option -pu @env_host
     }
@@ -35,9 +48,9 @@ if [[ -n "$TMUX" ]]; then
                 *) host="$arg"; break ;;
             esac
         done
-        _tmux_env_set "${host%%.*}"
+        _mux_env_set "${host%%.*}"
         command ssh "$@"
-        _tmux_env_clear
+        _mux_env_clear
     }
 
     psql() {
@@ -57,8 +70,8 @@ if [[ -n "$TMUX" ]]; then
         done
         local label="${host%%.*}"
         [ -n "$db" ] && label="${label}/${db}"
-        _tmux_env_set "$label"
+        _mux_env_set "$label"
         command psql "$@"
-        _tmux_env_clear
+        _mux_env_clear
     }
 fi

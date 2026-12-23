@@ -45,7 +45,8 @@ Each top-level directory is a stow package that deploys to `$HOME`:
 |-----------|---------|
 | **nvim** | Neovim config (lazy.nvim plugin manager, Lua-based) |
 | **sway** | Wayland compositor (primary WM) |
-| **tmux** | Terminal multiplexer with sessionizer script |
+| **herdr** | Default terminal multiplexer on Omarchy, bound like tmux — see below |
+| **tmux** | Fallback multiplexer with sessionizer script (`DOTFILES_MUX=tmux`) |
 | **zsh** | Shell config with Starship prompt |
 | **alacritty** | GPU-accelerated terminal |
 | **waybar** | Status bar (jsonc config) |
@@ -64,9 +65,37 @@ Plugins are defined in `/nvim/.config/nvim/lua/lewis/plugins/` as modular Lua sp
 ### Custom Scripts
 
 Located in `scripts/.local/bin/scripts/`:
-- `tmux-sessionizer` - Fuzzy project session launcher (searches ~/PineMedia, ~/cyberscape, ~/.dotfiles, ~/, ~/tmp)
+- `tmux-sessionizer` - Fuzzy project session launcher (searches ~/PineMedia, ~/cyberscape, ~/.dotfiles, ~/, ~/tmp); `herdr-sessionizer` is its herdr port
 - `sway-launch` - Sway wrapper applying the NVIDIA proprietary-driver workarounds
 - `callmix-setup.sh` - PipeWire virtual audio sink for call recording
+
+### herdr (default multiplexer) and tmux (fallback)
+
+Every interactive shell attaches a multiplexer: herdr where it is installed
+(Omarchy's repo only), tmux otherwise. `DOTFILES_MUX=tmux` in `~/.bashrc`
+(Omarchy) or `~/.zshrc` (sway/server) switches back; nothing tmux-related was
+removed. The VPS binding (`SUPER+SHIFT+RETURN`) stays tmux: lewis-dev has no herdr.
+
+`herdr/.config/herdr/config.toml` mirrors `tmux/.tmux.conf` key for key (session →
+workspace, window → tab). The binds that ran tmux scripts call herdr ports in
+`herdr/.local/bin/scripts/`:
+
+| tmux | herdr |
+|------|-------|
+| `tmux-sessionizer` (f/t/H, nvim `<C-f>`) | `herdr-sessionizer` — dir → workspace named after it |
+| `tmux-join-pane` (J/V), `break-pane` (B) | `herdr-join-pane`, `herdr-break-pane` |
+| `tmux-kill-default-windows` (x) | `herdr-kill-default-tabs` |
+| `tmux-popup-persist` (m/p) | `herdr-popup-persist` |
+| `tmux-window-name` + `\033k` rename | `herdr-tab-name` (shell hooks; `--default` for new tabs) |
+| `tmux-env-*` pane options | `herdr-env` — pane metadata tokens; shares `~/.config/tmux-env-hosts` |
+
+The shell hooks (`ssh`/`psql` wrappers, `pgc`, `.psqlrc`) dispatch on `$TMUX` vs
+`$HERDR_ENV`, so the same rc works under either. herdr can't colour a tab-bar
+command, so the PRODUCTION/TESTING tag is plain text (`▲`/`●`).
+
+`herdr-tab-name --default` waits for herdr's own label before renaming: the TUI's
+new-tab key labels a tab with a number, then its directory name, and that second
+label overwrites any rename that landed first.
 
 ### pi (pi.dev agent)
 
@@ -222,5 +251,5 @@ Usernames are hardcoded to `lewis` in `sshd-container.conf` and
 ## Key Bindings Reference
 
 **Sway**: Mod key = Super (Windows key), terminal = Alacritty, launcher = wofi
-**Tmux**: Prefix = Ctrl+A, vim-style navigation (hjkl)
+**Tmux / herdr**: Prefix = Ctrl+A, vim-style navigation (h/l tabs, j/k workspaces) — same keys in both
 **Zsh**: Ctrl+T (sessionizer), Ctrl+H (sessionizer home), Ctrl+S (sessionizer ~/tmp)
