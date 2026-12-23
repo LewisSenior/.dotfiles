@@ -1,0 +1,26 @@
+# Machine-level overrides for the Omarchy shell. Keys here win over the active
+# theme's shell.toml, so they hold across `omarchy theme set`.
+
+[font]
+base-size = 9
+
+# Frosted glass: the bar and the shell's cards are translucent, and the layer
+# rules in ~/.config/hypr/looknfeel.lua blur what shows through. Keep every
+# card alpha above 0.5 (the blur's ignore_alpha), or the card stops frosting.
+[bar]
+background-alpha = 0.55
+
+[popups]
+background-alpha = 0.82
+
+[tooltip]
+background-alpha = 0.88
+
+[menu]
+background-alpha = 0.82
+
+[notifications]
+background-alpha = 0.82
+
+[polkit]
+background-alpha = 0.85

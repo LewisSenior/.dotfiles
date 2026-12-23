@@ -81,3 +81,10 @@ o.bind("SUPER + SHIFT + N", "Open notification history", "omarchy-shell notifica
 -- tmux runs on the VPS instead.
 hl.unbind("SUPER + SHIFT + RETURN")
 o.bind("SUPER + SHIFT + RETURN", "Terminal on lewis-dev", "omarchy-launch-terminal ssh -t lewis-dev tmux new-session -A -s main")
+
+-- Dictation keys from before Alt + Space and Right Alt became the defaults.
+-- Remove these lines to give the keys back to applications.
+if o.dictation_installed and o.dictation_installed() then
+  o.bind("SUPER + CTRL + X", "Toggle dictation", "omarchy-dictation toggle")
+  o.bind_hold("F9", "Start dictation (push-to-talk)", "omarchy-dictation start", "Stop dictation (push-to-talk)", "omarchy-dictation stop")
+end

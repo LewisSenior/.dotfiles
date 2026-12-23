@@ -38,10 +38,28 @@ o.window({ class = "com.onepassword.OnePassword", title = ".*—.*" }, {
   move = { "(monitor_w*0.2)", "(monitor_h*0.15)" },
 })
 
--- Fixed homes for the terminal and browser, as on sway. "silent" sends the
--- window there without switching away from the workspace you're on, like sway's
--- for_window ... move to workspace. Omarchy's own popup terminals use other
--- classes (org.omarchy.*, TUI.*), and Firefox's picture-in-picture windows open
--- with a different title, so neither is pulled across.
-o.window({ class = "foot" }, { workspace = "1 silent" })
-o.window({ class = "firefox", initial_title = "Mozilla Firefox" }, { workspace = "2 silent" })
+-- Fixed homes for the terminal and browser, as on sway, as slots on whichever
+-- monitor is in use: Omarchy numbers each monitor's workspaces 1-10 in its own
+-- block (laptop 1-10, LG 11-20, ...), so a plain "1"/"2" rule only matches the
+-- bar's labels on the laptop. The move doesn't follow, so you stay where you
+-- are, like sway's for_window ... move to workspace. Omarchy's own popup
+-- terminals use other classes (org.omarchy.*, TUI.*), and Firefox's
+-- picture-in-picture windows open with a different title, so neither is moved.
+local homes = {
+  { class = "^foot$", slot = 1 },
+  { class = "^firefox$", initial_title = "^Mozilla Firefox$", slot = 2 },
+}
+
+hl.on("window.open", function(window)
+  for _, home in ipairs(homes) do
+    if (window.class or ""):match(home.class)
+      and (not home.initial_title or (window.initial_title or ""):match(home.initial_title)) then
+      local monitor = hl.get_active_monitor()
+      if monitor then
+        local id = o.workspaces.workspace_id(monitor, home.slot)
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), follow = false, window = "address:" .. window.address }))
+      end
+      return
+    end
+  end
+end)
