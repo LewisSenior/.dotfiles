@@ -74,7 +74,22 @@ Located in `scripts/.local/bin/scripts/`:
 Every interactive shell attaches a multiplexer: herdr where it is installed
 (Omarchy's repo only), tmux otherwise. `DOTFILES_MUX=tmux` in `~/.bashrc`
 (Omarchy) or `~/.zshrc` (sway/server) switches back; nothing tmux-related was
-removed. The VPS binding (`SUPER+SHIFT+RETURN`) stays tmux: lewis-dev has no herdr.
+removed. The VPS binding (`SUPER+SHIFT+RETURN`) stays tmux.
+
+**lewis-dev as a herdr machine.** lewis-dev (Debian) runs a headless herdr
+server that the desktop herdr drives as a saved SSH machine (`herdr machine
+add lewis-dev`), so its workspaces sit in the local sidebar alongside local
+ones; `herdr --machine lewis-dev …` targets it from scripts. Host-local, untracked:
+
+| On lewis-dev | Why |
+|--------------|-----|
+| `~/.local/bin/herdr` | upstream release binary (no Debian package); `herdr update` there |
+| `~/.config/systemd/user/herdr-server.service` + linger | the server outlives logouts and reboots |
+| `~/.zprofile`: `export DOTFILES_MUX=tmux` | SSH logins still land in tmux, not a nested herdr TUI |
+
+Its panes get the forwarded agent through `~/.ssh/agent.sock` (see `.zshenv`):
+the systemd-started server has no `SSH_CONNECTION`, and herdr's own SSH
+connection (`ForwardAgent yes`) is what keeps that link live.
 
 `herdr/.config/herdr/config.toml` mirrors `tmux/.tmux.conf` key for key (session →
 workspace, window → tab). The binds that ran tmux scripts call herdr ports in
